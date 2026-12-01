@@ -69,7 +69,10 @@ avif_encoder avif_encoder_create(void* buf,
                                  size_t buf_len,
                                  const void* icc,
                                  size_t icc_len,
+                                 const void* exif,
+                                 size_t exif_len,
                                  int loop_count);
+size_t avif_decoder_get_exif(const avif_decoder d, void* dst, size_t dst_len);
 void avif_encoder_release(avif_encoder e);
 
 //----------------------

@@ -155,6 +155,18 @@ func (d *avifDecoder) Close() {
 // Encoder Implementation
 // ----------------------------------------
 
+func (d *avifDecoder) exif() []byte {
+	n := C.avif_decoder_get_exif(d.decoder, nil, 0)
+	if n == 0 {
+		return nil
+	}
+	buf := make([]byte, int(n))
+	if C.avif_decoder_get_exif(d.decoder, unsafe.Pointer(&buf[0]), n) != n {
+		return nil
+	}
+	return buf
+}
+
 func newAvifEncoder(decodedBy Decoder, dstBuf []byte, config *EncodeConfig) (*avifEncoder, error) {
 	dstBuf = dstBuf[:1]
 
@@ -162,14 +174,10 @@ func newAvifEncoder(decodedBy Decoder, dstBuf []byte, config *EncodeConfig) (*av
 
 	loopCount, bgColor := encoderAnimationDefaults(decodedBy)
 
-	var enc C.avif_encoder
-	if len(icc) > 0 {
-		enc = C.avif_encoder_create(unsafe.Pointer(&dstBuf[0]), C.size_t(cap(dstBuf)),
-			unsafe.Pointer(&icc[0]), C.size_t(len(icc)), C.int(loopCount))
-	} else {
-		enc = C.avif_encoder_create(unsafe.Pointer(&dstBuf[0]), C.size_t(cap(dstBuf)),
-			nil, 0, C.int(loopCount))
-	}
+	iccPtr, iccLen := bytesPtr(icc)
+	exifPtr, exifLen := bytesPtr(encoderEXIF(config))
+	enc := C.avif_encoder_create(unsafe.Pointer(&dstBuf[0]), C.size_t(cap(dstBuf)),
+		iccPtr, iccLen, exifPtr, exifLen, C.int(loopCount))
 	if enc == nil {
 		return nil, ErrBufTooSmall
 	}

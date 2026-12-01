@@ -6,6 +6,8 @@
 #include <webp/mux_types.h>
 #include <webp/demux.h>
 #include <stdbool.h>
+#include <stdlib.h>
+#include <string.h>
 
 struct webp_decoder_struct {
     WebPDemuxer* demuxer;
@@ -30,8 +32,10 @@ struct webp_decoder_struct {
 
 struct webp_encoder_struct {
     // input fields
-    const uint8_t* icc;
+    uint8_t* icc; // owned copy
     size_t icc_len;
+    uint8_t* exif; // owned copy (TIFF-structured Exif payload)
+    size_t exif_len;
     uint32_t bgcolor;
     uint32_t loop_count;
 
@@ -378,6 +382,8 @@ void webp_decoder_release(webp_decoder d)
  * @param buf_len The size of the output buffer.
  * @param icc The ICC profile data.
  * @param icc_len The size of the ICC profile data.
+ * @param exif The Exif payload (TIFF header onwards), or NULL.
+ * @param exif_len The size of the Exif payload.
  * @param bgcolor The background color for the WebP image.
  * @param gif_encode_paletted Whether to use delta palette for encoding of GIF source images.
  * @return A pointer to the created webp_encoder_struct, or nullptr if creation failed.
@@ -386,6 +392,8 @@ webp_encoder webp_encoder_create(void* buf,
                                  size_t buf_len,
                                  const void* icc,
                                  size_t icc_len,
+                                 const void* exif,
+                                 size_t exif_len,
                                  uint32_t bgcolor,
                                  int loop_count)
 {
@@ -410,9 +418,20 @@ webp_encoder webp_encoder_create(void* buf,
         return nullptr;
     }
 
-    if (icc_len) {
-        e->icc = (const uint8_t*)(icc);
-        e->icc_len = icc_len;
+    // Copy metadata: the caller's buffers are not guaranteed to outlive this call.
+    if (icc && icc_len) {
+        e->icc = (uint8_t*)malloc(icc_len);
+        if (e->icc) {
+            memcpy(e->icc, icc, icc_len);
+            e->icc_len = icc_len;
+        }
+    }
+    if (exif && exif_len) {
+        e->exif = (uint8_t*)malloc(exif_len);
+        if (e->exif) {
+            memcpy(e->exif, exif, exif_len);
+            e->exif_len = exif_len;
+        }
     }
     return e;
 }
@@ -532,6 +551,10 @@ size_t webp_encoder_write(webp_encoder e,
                         WebPData icc_data = {e->icc, e->icc_len};
                         WebPMuxSetChunk(mux, "ICCP", &icc_data, 1);
                     }
+                    if (e->exif && e->exif_len > 0) {
+                        WebPData exif_data = {e->exif, e->exif_len};
+                        WebPMuxSetChunk(mux, "EXIF", &exif_data, 1);
+                    }
 
                     // Get the final data with ICC profile
                     WebPData final_data;
@@ -567,6 +590,10 @@ size_t webp_encoder_write(webp_encoder e,
             if (e->icc && e->icc_len > 0) {
                 WebPData icc_data = {e->icc, e->icc_len};
                 WebPMuxSetChunk(e->mux, "ICCP", &icc_data, 1);
+            }
+            if (e->exif && e->exif_len > 0) {
+                WebPData exif_data = {e->exif, e->exif_len};
+                WebPMuxSetChunk(e->mux, "EXIF", &exif_data, 1);
             }
 
             if (WebPMuxAssemble(e->mux, &out_mux) == WEBP_MUX_OK) {
@@ -774,6 +801,8 @@ void webp_encoder_release(webp_encoder e)
             WebPAnimEncoderDelete(e->anim);
         }
         WebPPictureFree(&e->picture);
+        free(e->icc);
+        free(e->exif);
         delete e;
     }
 }

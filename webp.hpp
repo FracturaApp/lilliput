@@ -58,6 +58,8 @@ webp_encoder webp_encoder_create(void* buf,
                                  size_t buf_len,
                                  const void* icc,
                                  size_t icc_len,
+                                 const void* exif,
+                                 size_t exif_len,
                                  uint32_t bgcolor,
                                  int loop_count);
 size_t webp_encoder_write(webp_encoder e,

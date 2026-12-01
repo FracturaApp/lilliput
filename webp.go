@@ -180,12 +180,10 @@ func newWebpEncoder(decodedBy Decoder, dstBuf []byte, config *EncodeConfig) (*we
 
 	loopCount, bgColor := encoderAnimationDefaults(decodedBy)
 
-	var enc C.webp_encoder
-	if len(icc) > 0 {
-		enc = C.webp_encoder_create(unsafe.Pointer(&dstBuf[0]), C.size_t(cap(dstBuf)), unsafe.Pointer(&icc[0]), C.size_t(len(icc)), C.uint32_t(bgColor), C.int(loopCount))
-	} else {
-		enc = C.webp_encoder_create(unsafe.Pointer(&dstBuf[0]), C.size_t(cap(dstBuf)), nil, 0, C.uint32_t(bgColor), C.int(loopCount))
-	}
+	iccPtr, iccLen := bytesPtr(icc)
+	exifPtr, exifLen := bytesPtr(encoderEXIF(config))
+	enc := C.webp_encoder_create(unsafe.Pointer(&dstBuf[0]), C.size_t(cap(dstBuf)),
+		iccPtr, iccLen, exifPtr, exifLen, C.uint32_t(bgColor), C.int(loopCount))
 	if enc == nil {
 		return nil, ErrBufTooSmall
 	}

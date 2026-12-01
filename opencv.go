@@ -193,6 +193,7 @@ type openCVEncoder struct {
 	dst     C.opencv_mat     // Destination OpenCV matrix
 	dstBuf  []byte           // Destination buffer for encoded data
 	icc     []byte           // ICC color profile to embed in the output, if any
+	exif    []byte           // EXIF payload to embed in the output, if any
 	ext     string           // Lower-cased output extension, e.g. ".png"
 }
 
@@ -932,6 +933,14 @@ func (d *openCVDecoder) SkipFrame() error {
 	return ErrSkipNotSupported
 }
 
+// bytesPtr returns a C pointer and length for b, or (nil, 0) if b is empty.
+func bytesPtr(b []byte) (unsafe.Pointer, C.size_t) {
+	if len(b) == 0 {
+		return nil, 0
+	}
+	return unsafe.Pointer(&b[0]), C.size_t(len(b))
+}
+
 // newOpenCVEncoder creates an OpenCV-based encoder. For JPEG and PNG output
 // the source's ICC profile (or config.ICCOverride, when set) is embedded in
 // the encoded image, since OpenCV itself drops it.
@@ -961,6 +970,7 @@ func newOpenCVEncoder(ext string, decodedBy Decoder, dstBuf []byte, config *Enco
 		dst:     dst,
 		dstBuf:  dstBuf,
 		icc:     icc,
+		exif:    encoderEXIF(config),
 		ext:     strings.ToLower(ext),
 	}, nil
 }
@@ -992,17 +1002,30 @@ func (e *openCVEncoder) Encode(f *Framebuffer, opt map[int]int) ([]byte, error) 
 
 	length := int(C.opencv_mat_get_height(e.dst))
 
+	out := e.dstBuf[:length]
+	isJPEG := e.ext == ".jpg" || e.ext == ".jpeg" || e.ext == ".jpe" || e.ext == ".jfif"
+
 	// A profile must describe the same colour space as the pixels it tags:
 	// an RGB profile on a grayscale image (or vice versa) is invalid.
 	if len(e.icc) > 0 && iccMatchesChannels(e.icc, f.PixelType().Channels()) {
-		switch e.ext {
-		case ".png":
-			return embedICCInPNG(e.dstBuf, length, e.icc), nil
-		case ".jpg", ".jpeg", ".jpe", ".jfif":
-			return embedICCInJPEG(e.dstBuf, length, e.icc), nil
+		switch {
+		case e.ext == ".png":
+			out = embedICCInPNG(out, len(out), e.icc)
+		case isJPEG:
+			out = embedICCInJPEG(out, len(out), e.icc)
 		}
 	}
-	return e.dstBuf[:length], nil
+	// EXIF goes in after the ICC profile so that in JPEG the APP1 segment
+	// lands ahead of the APP2 profile segments.
+	if len(e.exif) > 0 {
+		switch {
+		case e.ext == ".png":
+			out = embedEXIFInPNG(out, len(out), e.exif)
+		case isJPEG:
+			out = embedEXIFInJPEG(out, len(out), e.exif)
+		}
+	}
+	return out, nil
 }
 
 func (e *openCVEncoder) Close() {

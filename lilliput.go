@@ -172,6 +172,15 @@ type EncodeConfig struct {
 	// ICCOverride overrides the decoder's ICC profile when set.
 	// Used for HDR→SDR conversion to force sRGB output.
 	ICCOverride []byte
+
+	// StripICC writes no ICC profile at all, overriding both ICCOverride and
+	// the source decoder's profile. Output is then interpreted as sRGB.
+	StripICC bool
+
+	// EXIF, when set, is written to the output as its EXIF metadata. It must
+	// be a TIFF-structured payload as returned by ExtractEXIF. Supported for
+	// JPEG, PNG, WebP and AVIF output. By default no EXIF is written.
+	EXIF []byte
 }
 
 // encoderICC returns the ICC profile an encoder should embed: config's
@@ -180,6 +189,9 @@ type EncodeConfig struct {
 // unusable -- decoders either reject it or silently render with the wrong
 // colour -- so it is dropped and the output left untagged instead.
 func encoderICC(decodedBy Decoder, config *EncodeConfig) []byte {
+	if config != nil && config.StripICC {
+		return nil
+	}
 	var icc []byte
 	if config != nil && len(config.ICCOverride) > 0 {
 		icc = config.ICCOverride
@@ -190,6 +202,14 @@ func encoderICC(decodedBy Decoder, config *EncodeConfig) []byte {
 		return nil
 	}
 	return icc
+}
+
+// encoderEXIF returns the EXIF payload an encoder should write, if any.
+func encoderEXIF(config *EncodeConfig) []byte {
+	if config == nil {
+		return nil
+	}
+	return normalizeEXIF(config.EXIF)
 }
 
 // encoderAnimationDefaults returns the loop count and background colour to

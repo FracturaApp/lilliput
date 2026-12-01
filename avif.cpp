@@ -3,6 +3,7 @@
 #include <opencv2/photo.hpp>
 #include <avif/avif.h>
 #include <lcms2.h>
+#include <cstdlib>
 #include <cstring>
 #include "color_info.hpp"
 #include "icc_profiles/rec709_profile.h"
@@ -29,8 +30,10 @@ struct avif_encoder_struct {
     avifEncoder* encoder;
     uint8_t* dst;
     size_t dst_len;
-    const uint8_t* icc;
+    uint8_t* icc; // owned copy
     size_t icc_len;
+    uint8_t* exif; // owned copy (TIFF-structured Exif payload)
+    size_t exif_len;
     int frame_count;
     bool has_alpha;
 };
@@ -583,6 +586,25 @@ int avif_decoder_has_more_frames(avif_decoder d)
     return (d->current_frame < d->frame_count);
 }
 
+size_t avif_decoder_get_exif(const avif_decoder d, void* dst, size_t dst_len)
+{
+    if (!d || !d->decoder || !d->decoder->image) {
+        return 0;
+    }
+    const avifRWData* exif = &d->decoder->image->exif;
+    if (!exif->data || exif->size == 0) {
+        return 0;
+    }
+    if (!dst) {
+        return exif->size; // size query
+    }
+    if (exif->size > dst_len) {
+        return 0;
+    }
+    memcpy(dst, exif->data, exif->size);
+    return exif->size;
+}
+
 //----------------------
 // Encoder Management
 //----------------------
@@ -590,6 +612,8 @@ avif_encoder avif_encoder_create(void* buf,
                                  size_t buf_len,
                                  const void* icc,
                                  size_t icc_len,
+                                 const void* exif,
+                                 size_t exif_len,
                                  int loop_count)
 {
     auto e = new avif_encoder_struct();
@@ -604,9 +628,20 @@ avif_encoder avif_encoder_create(void* buf,
     e->dst = static_cast<uint8_t*>(buf);
     e->dst_len = buf_len;
 
+    // Copy metadata: the caller's buffers are not guaranteed to outlive this call.
     if (icc && icc_len > 0) {
-        e->icc = static_cast<const uint8_t*>(icc);
-        e->icc_len = icc_len;
+        e->icc = static_cast<uint8_t*>(malloc(icc_len));
+        if (e->icc) {
+            memcpy(e->icc, icc, icc_len);
+            e->icc_len = icc_len;
+        }
+    }
+    if (exif && exif_len > 0) {
+        e->exif = static_cast<uint8_t*>(malloc(exif_len));
+        if (e->exif) {
+            memcpy(e->exif, exif, exif_len);
+            e->exif_len = exif_len;
+        }
     }
 
     // Configure encoder for animation support
@@ -628,6 +663,8 @@ void avif_encoder_release(avif_encoder e)
         if (e->encoder) {
             avifEncoderDestroy(e->encoder);
         }
+        free(e->icc);
+        free(e->exif);
         delete e;
     }
 }
@@ -753,6 +790,17 @@ size_t avif_encoder_write(avif_encoder e,
               stderr, "AVIF Encoder: failed to set ICC profile: %s\n", avifResultToString(result));
             avifImageDestroy(avifImage);
             return 0;
+        }
+    }
+
+    // Likewise Exif metadata (first frame only). Failure is not fatal: the
+    // image is still valid without it.
+    if (e->exif && e->exif_len > 0 && e->frame_count == 0) {
+        avifResult result = avifImageSetMetadataExif(avifImage, e->exif, e->exif_len);
+        if (result != AVIF_RESULT_OK) {
+            fprintf(stderr,
+                    "AVIF Encoder: failed to set Exif metadata: %s\n",
+                    avifResultToString(result));
         }
     }
 

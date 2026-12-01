@@ -80,6 +80,24 @@ type ImageOptions struct {
 	// ImageOpsNoResize the output is exactly the cropped region.
 	CropRect *image.Rectangle
 
+	// KeepEXIF copies the source's EXIF metadata (JPEG, PNG, WebP or AVIF
+	// sources) into the output (JPEG, PNG, WebP or AVIF). By default EXIF is
+	// dropped. The Orientation tag is reset to normal because the pixels are
+	// always rotated upright. Other tags are copied unchanged, so values such
+	// as the original pixel dimensions describe the source image.
+	//
+	// EXIF can identify the camera, the time a photo was taken and, via GPS
+	// tags, where. Consider StripGPS when publishing user content.
+	KeepEXIF bool
+
+	// StripGPS removes GPS location data from EXIF kept with KeepEXIF. If the
+	// EXIF cannot be parsed reliably it is dropped entirely instead.
+	StripGPS bool
+
+	// StripICC writes no ICC colour profile to the output. By default the
+	// source's profile is carried over so colours render as intended.
+	StripICC bool
+
 	// ForceSdr enables HDR to SDR tone mapping for images with PQ (Perceptual Quantizer) profiles.
 	// When enabled, images with HDR color profiles will be tone-mapped to SDR for better compatibility.
 	// Only applies to WebP and PNG output formats.
@@ -569,13 +587,18 @@ func (o *ImageOps) initializeTransform(d Decoder, opt *ImageOptions, dst []byte)
 	}
 
 	// Build encode config, including ICC override for HDR→SDR conversion
-	var encodeConfig *EncodeConfig
+	encodeConfig := &EncodeConfig{
+		StripICC: opt.StripICC,
+	}
+	if opt.KeepEXIF {
+		// Frames are always rotated to the normal orientation, so the kept
+		// EXIF must say so too.
+		encodeConfig.EXIF = prepareEXIFForOutput(ExtractEXIF(d), opt.StripGPS)
+	}
 	if opt.ForceSdr {
 		icc := d.ICC()
 		if len(icc) > 0 && IsHDRICCProfile(icc) {
-			encodeConfig = &EncodeConfig{
-				ICCOverride: SRGBICCProfile,
-			}
+			encodeConfig.ICCOverride = SRGBICCProfile
 		}
 	}
 
@@ -596,7 +619,7 @@ func (o *ImageOps) initializeTransform(d Decoder, opt *ImageOptions, dst []byte)
 				o.tonemapCICP = &cicp
 				// The pixels are tone-mapped to SDR BT.709 on decode, so any
 				// profile embedded in the source no longer describes them.
-				encodeConfig = &EncodeConfig{ICCOverride: SRGBICCProfile}
+				encodeConfig.ICCOverride = SRGBICCProfile
 			} else {
 				o.outputCICP = &cicp
 			}
@@ -616,7 +639,7 @@ func (o *ImageOps) initializeTransform(d Decoder, opt *ImageOptions, dst []byte)
 			// the source primaries no longer describe them.
 			if !cicp.IsHDR() && outputTagsICC(opt.FileType) {
 				if synthesized := cicp.SynthesizeICC(); ICCHeaderIsSane(synthesized) {
-					encodeConfig = &EncodeConfig{ICCOverride: synthesized}
+					encodeConfig.ICCOverride = synthesized
 				}
 			}
 		}
