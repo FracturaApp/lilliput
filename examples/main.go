@@ -8,7 +8,7 @@ import (
 	"strings"
 	"time"
 
-	"github.com/discord/lilliput"
+	"github.com/FracturaApp/lilliput"
 )
 
 var EncodeOptions = map[string]map[int]int{

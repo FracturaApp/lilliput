@@ -14,11 +14,11 @@ const probeBytesLimit = 32 * 1024
 const atomHeaderSize = 8
 
 // Set HEVC decoder enablement behind a build flag, defaults to off
-// Enable by building/running with "-ldflags=-X=github.com/discord/lilliput.hevcEnabled=true"
+// Enable by building/running with "-ldflags=-X=github.com/FracturaApp/lilliput.hevcEnabled=true"
 var hevcEnabled string
 
 // Set AV1 decoder enablement behind a build flag, defaults to off
-// Enable by building/running with "-ldflags=-X=github.com/discord/lilliput.av1Enabled=true"
+// Enable by building/running with "-ldflags=-X=github.com/FracturaApp/lilliput.av1Enabled=true"
 var av1Enabled string
 
 // avCodecDecoder handles decoding of various video/image formats using FFmpeg's avcodec.

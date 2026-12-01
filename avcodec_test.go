@@ -85,7 +85,7 @@ func TestAV1VideoDecoding(t *testing.T) {
 	})
 
 	// Note: Testing with AV1 enabled requires building with the flag:
-	// go test -ldflags="-X=github.com/discord/lilliput.av1Enabled=true"
+	// go test -ldflags="-X=github.com/FracturaApp/lilliput.av1Enabled=true"
 	if av1Enabled == "true" {
 		t.Run("AV1_Enabled_Decoding", func(t *testing.T) {
 			decoder, err := newAVCodecDecoder(av1Mp4)

@@ -2,6 +2,6 @@ module example
 
 go 1.23.2
 
-require github.com/discord/lilliput v0.0.0-20241012171911-37dccacf7c50 // indirect
+require github.com/FracturaApp/lilliput v0.0.0-00010101000000-000000000000
 
-replace github.com/discord/lilliput => ..
+replace github.com/FracturaApp/lilliput => ..
