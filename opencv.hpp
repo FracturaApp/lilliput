@@ -105,6 +105,7 @@ bool opencv_mat_copy_to(const opencv_mat src, opencv_mat dst);
 void opencv_mat_orientation_transform(CVImageOrientation orientation, opencv_mat mat);
 int opencv_mat_get_width(const opencv_mat mat);
 int opencv_mat_get_height(const opencv_mat mat);
+size_t opencv_mat_get_step(const opencv_mat mat);
 void* opencv_mat_get_data(const opencv_mat mat);
 
 opencv_encoder opencv_encoder_create(const char* ext, opencv_mat dst);

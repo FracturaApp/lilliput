@@ -174,12 +174,45 @@ type EncodeConfig struct {
 	ICCOverride []byte
 }
 
+// encoderICC returns the ICC profile an encoder should embed: config's
+// override if set, otherwise the source decoder's profile (if any). A profile
+// whose declared size disagrees with its actual length is structurally
+// unusable -- decoders either reject it or silently render with the wrong
+// colour -- so it is dropped and the output left untagged instead.
+func encoderICC(decodedBy Decoder, config *EncodeConfig) []byte {
+	var icc []byte
+	if config != nil && len(config.ICCOverride) > 0 {
+		icc = config.ICCOverride
+	} else if decodedBy != nil {
+		icc = decodedBy.ICC()
+	}
+	if len(icc) > 0 && !ICCHeaderIsSane(icc) {
+		return nil
+	}
+	return icc
+}
+
+// encoderAnimationDefaults returns the loop count and background colour to
+// use for animated output, taken from the source decoder when there is one.
+// Without a decoder (e.g. a Framebuffer built from an image.Image) output
+// loops forever over an opaque white background.
+func encoderAnimationDefaults(decodedBy Decoder) (loopCount int, bgColor uint32) {
+	if decodedBy == nil {
+		return 0, 0xFFFFFFFF
+	}
+	return decodedBy.LoopCount(), decodedBy.BackgroundColor()
+}
+
 // NewEncoder returns an Encoder which can be used to encode Framebuffer
 // into compressed image data. ext should be a string like ".jpeg" or
 // ".png". decodedBy is optional and can be the Decoder used to make
 // the Framebuffer. dst is where an encoded image will be written.
 // config can be nil to use default settings.
 func NewEncoder(ext string, decodedBy Decoder, dst []byte, config *EncodeConfig) (Encoder, error) {
+	if cap(dst) == 0 {
+		return nil, ErrBufTooSmall
+	}
+
 	if strings.ToLower(ext) == ".gif" {
 		return newGifEncoder(decodedBy, dst, config)
 	}

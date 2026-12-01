@@ -954,16 +954,7 @@ func newOpenCVEncoder(ext string, decodedBy Decoder, dstBuf []byte, config *Enco
 		return nil, ErrInvalidImage
 	}
 
-	var icc []byte
-	if config != nil && len(config.ICCOverride) > 0 {
-		icc = config.ICCOverride
-	} else if decodedBy != nil {
-		icc = decodedBy.ICC()
-	}
-	// Never mux a structurally broken profile; untagged output still renders.
-	if len(icc) > 0 && !ICCHeaderIsSane(icc) {
-		icc = nil
-	}
+	icc := encoderICC(decodedBy, config)
 
 	return &openCVEncoder{
 		encoder: enc,

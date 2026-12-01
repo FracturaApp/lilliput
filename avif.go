@@ -158,25 +158,9 @@ func (d *avifDecoder) Close() {
 func newAvifEncoder(decodedBy Decoder, dstBuf []byte, config *EncodeConfig) (*avifEncoder, error) {
 	dstBuf = dstBuf[:1]
 
-	// Use ICC override from config if provided, otherwise use decoder's ICC
-	var icc []byte
-	if config != nil && len(config.ICCOverride) > 0 {
-		icc = config.ICCOverride
-	} else {
-		icc = decodedBy.ICC()
-	}
+	icc := encoderICC(decodedBy, config)
 
-	// A profile whose declared size disagrees with its actual length is
-	// structurally unusable. Muxing it produces output that decoders either
-	// reject or silently render with the wrong colour, so drop it and emit
-	// untagged instead: untagged is read as sRGB, which is wrong for a
-	// wide-gamut source but still renders.
-	if len(icc) > 0 && !ICCHeaderIsSane(icc) {
-		icc = nil
-	}
-
-	loopCount := decodedBy.LoopCount()
-	bgColor := decodedBy.BackgroundColor()
+	loopCount, bgColor := encoderAnimationDefaults(decodedBy)
 
 	var enc C.avif_encoder
 	if len(icc) > 0 {
