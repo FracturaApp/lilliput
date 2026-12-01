@@ -73,8 +73,8 @@ bool icc_header_is_sane(const uint8_t* icc, size_t icc_len)
     if (!icc || icc_len < ICC_HEADER_LEN) {
         return false;
     }
-    size_t declared = ((size_t)icc[0] << 24) | ((size_t)icc[1] << 16) | ((size_t)icc[2] << 8) |
-                      (size_t)icc[3];
+    size_t declared =
+      ((size_t)icc[0] << 24) | ((size_t)icc[1] << 16) | ((size_t)icc[2] << 8) | (size_t)icc[3];
     return declared == icc_len;
 }
 

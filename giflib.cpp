@@ -82,7 +82,8 @@ int decode_func(GifFileType* gif, GifByteType* buf, int len)
 
 // Custom deleter for GIF files
 struct GifFileDeleter {
-    void operator()(GifFileType* gif) {
+    void operator()(GifFileType* gif)
+    {
         if (gif) {
             int error = 0;
             DGifCloseFile(gif, &error);
@@ -113,13 +114,15 @@ giflib_decoder giflib_decoder_create(const opencv_mat buf)
 
     try {
         d = std::make_unique<struct giflib_decoder_struct>();
-    } catch (const std::bad_alloc&) {
+    }
+    catch (const std::bad_alloc&) {
         return nullptr;
     }
 
     try {
         d->mat = static_cast<const cv::Mat*>(buf);
-    } catch (const std::bad_cast&) {
+    }
+    catch (const std::bad_cast&) {
         return nullptr;
     }
 
@@ -144,9 +147,11 @@ giflib_decoder giflib_decoder_create(const opencv_mat buf)
         // buffer for previous frame's content using vector
         d->prev_frame_bgra.resize((size_t)d->gif->SWidth * (size_t)d->gif->SHeight *
                                   BYTES_PER_PIXEL);
-    } catch (const std::bad_alloc&) {
+    }
+    catch (const std::bad_alloc&) {
         return nullptr;
-    } catch (const std::length_error&) {
+    }
+    catch (const std::length_error&) {
         return nullptr;
     }
 
@@ -616,13 +621,13 @@ static void extract_background_color(GifFileType* gif,
 
     if (have_transparency) {
         // For transparent GIFs, use background color with alpha=0 to preserve color information
-        if (gif->SColorMap && gif->SColorMap->Colors &&
-            gif->SBackGroundColor >= 0 &&
+        if (gif->SColorMap && gif->SColorMap->Colors && gif->SBackGroundColor >= 0 &&
             gif->SBackGroundColor < gif->SColorMap->ColorCount) {
             *r = gif->SColorMap->Colors[gif->SBackGroundColor].Red;
             *g = gif->SColorMap->Colors[gif->SBackGroundColor].Green;
             *b = gif->SColorMap->Colors[gif->SBackGroundColor].Blue;
-        } else {
+        }
+        else {
             // Default to white (with alpha=0) if no valid background color index
             *r = 255;
             *g = 255;
@@ -630,9 +635,8 @@ static void extract_background_color(GifFileType* gif,
         }
         *a = 0; // Always transparent if GCB has transparency
     }
-    else if (gif->SColorMap && gif->SColorMap->Colors &&
-            gif->SBackGroundColor >= 0 &&
-            gif->SBackGroundColor < gif->SColorMap->ColorCount) {
+    else if (gif->SColorMap && gif->SColorMap->Colors && gif->SBackGroundColor >= 0 &&
+             gif->SBackGroundColor < gif->SColorMap->ColorCount) {
         // For non-transparent GIFs with valid background color, use opaque background
         *r = gif->SColorMap->Colors[gif->SBackGroundColor].Red;
         *g = gif->SColorMap->Colors[gif->SBackGroundColor].Green;
@@ -833,7 +837,8 @@ bool giflib_encoder_init(giflib_encoder e, const giflib_decoder d, int width, in
     if (d->gif->SColorMap && d->gif->SBackGroundColor >= 0 &&
         d->gif->SBackGroundColor < d->gif->SColorMap->ColorCount) {
         e->gif->SBackGroundColor = d->gif->SBackGroundColor;
-    } else {
+    }
+    else {
         // Default to white background if no valid background color
         e->gif->SBackGroundColor = 0;
     }
@@ -851,7 +856,8 @@ bool giflib_encoder_init(giflib_encoder e, const giflib_decoder d, int width, in
         if (d->gif->SBackGroundColor >= 0 &&
             d->gif->SBackGroundColor < d->gif->SColorMap->ColorCount) {
             e->gif->SBackGroundColor = d->gif->SBackGroundColor;
-        } else {
+        }
+        else {
             e->gif->SBackGroundColor = 0;
         }
     }
@@ -925,10 +931,8 @@ static bool giflib_encoder_setup_frame(giflib_encoder e, const giflib_decoder d)
 
             // Only perform this optimization when using the global color map to avoid
             // index mismatches between local and global palettes
-            if (color_map &&
-                !e->frame_color_map &&
-                gcb.TransparentColor == e->gif->SBackGroundColor &&
-                d->bg_alpha == 255) {
+            if (color_map && !e->frame_color_map &&
+                gcb.TransparentColor == e->gif->SBackGroundColor && d->bg_alpha == 255) {
                 gcb.TransparentColor = NO_TRANSPARENT_COLOR;
                 giflib_set_frame_gcb(e->gif, &gcb);
             }
@@ -991,8 +995,7 @@ static bool giflib_encoder_render_frame(giflib_encoder e,
 
     if (image_size > e->pixel_len) {
         // only realloc if we need to size up
-        GifByteType* pixels =
-          (GifByteType*)(realloc(e->pixels, image_size * sizeof(GifPixelType)));
+        GifByteType* pixels = (GifByteType*)(realloc(e->pixels, image_size * sizeof(GifPixelType)));
         if (!pixels) {
             fprintf(stderr, "encountered error, could not allocate gif raster\n");
             return false;

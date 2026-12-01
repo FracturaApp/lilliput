@@ -4,18 +4,18 @@
 #include <stdint.h>
 
 // CICP Transfer Characteristics (ITU-T H.273)
-#define CICP_TRANSFER_UNSPECIFIED   0
-#define CICP_TRANSFER_LINEAR        8
-#define CICP_TRANSFER_PQ            16  // SMPTE ST 2084 (HDR10)
-#define CICP_TRANSFER_HLG           18  // ARIB STD-B67 (HLG)
+#define CICP_TRANSFER_UNSPECIFIED 0
+#define CICP_TRANSFER_LINEAR 8
+#define CICP_TRANSFER_PQ 16  // SMPTE ST 2084 (HDR10)
+#define CICP_TRANSFER_HLG 18 // ARIB STD-B67 (HLG)
 
 // CICP Colour Primaries (ITU-T H.273)
-#define CICP_PRIMARIES_UNSPECIFIED  2
-#define CICP_PRIMARIES_BT601        6
-#define CICP_PRIMARIES_BT2020       9
-#define CICP_PRIMARIES_XYZ          10  // CIE 1931 XYZ (SMPTE ST 428-1)
-#define CICP_PRIMARIES_SMPTE431     11  // DCI-P3
-#define CICP_PRIMARIES_SMPTE432     12  // Display-P3
+#define CICP_PRIMARIES_UNSPECIFIED 2
+#define CICP_PRIMARIES_BT601 6
+#define CICP_PRIMARIES_BT2020 9
+#define CICP_PRIMARIES_XYZ 10      // CIE 1931 XYZ (SMPTE ST 428-1)
+#define CICP_PRIMARIES_SMPTE431 11 // DCI-P3
+#define CICP_PRIMARIES_SMPTE432 12 // Display-P3
 
 #ifdef __cplusplus
 extern "C" {
@@ -25,10 +25,7 @@ extern "C" {
  * Check if an ICC profile indicates HDR content (PQ or HLG transfer function).
  * Returns true if the profile's CICP tag indicates PQ or HLG transfer characteristics.
  */
-bool is_hdr_transfer_function(
-    const uint8_t* icc_data,
-    size_t icc_len
-);
+bool is_hdr_transfer_function(const uint8_t* icc_data, size_t icc_len);
 
 /**
  * Check whether a CICP transfer characteristic denotes HDR content that must
@@ -79,15 +76,13 @@ bool icc_header_is_sane(const uint8_t* icc, size_t icc_len);
  * apply an identical transform; see also `tonemap_rgb_8u_inplace` for callers
  * that already hold an 8-bit buffer.
  */
-void tonemap_rgb_to_sdr(
-    const uint16_t* src,
-    uint8_t* dst,
-    int width,
-    int height,
-    int src_depth,
-    uint8_t transfer,
-    uint8_t primaries
-);
+void tonemap_rgb_to_sdr(const uint16_t* src,
+                        uint8_t* dst,
+                        int width,
+                        int height,
+                        int src_depth,
+                        uint8_t transfer,
+                        uint8_t primaries);
 
 /**
  * In-place tone-map of an interleaved 8-bit buffer with `channels` channels
@@ -96,14 +91,12 @@ void tonemap_rgb_to_sdr(
  * Convenience wrapper over `tonemap_rgb_to_sdr` for the still-image path,
  * whose decoded frames are already 8-bit.
  */
-void tonemap_rgb_8u_inplace(
-    uint8_t* pixels,
-    int width,
-    int height,
-    int channels,
-    uint8_t transfer,
-    uint8_t primaries
-);
+void tonemap_rgb_8u_inplace(uint8_t* pixels,
+                            int width,
+                            int height,
+                            int channels,
+                            uint8_t transfer,
+                            uint8_t primaries);
 
 #ifdef __cplusplus
 }

@@ -553,7 +553,7 @@ size_t opencv_png_insert_cicp(void* png,
     // IHDR is required to be the first chunk; bail rather than guess if it isn't.
     size_t ihdr_off = sizeof(kSignature);
     uint32_t ihdr_data_len = ((uint32_t)buf[ihdr_off] << 24) | ((uint32_t)buf[ihdr_off + 1] << 16) |
-                             ((uint32_t)buf[ihdr_off + 2] << 8) | (uint32_t)buf[ihdr_off + 3];
+      ((uint32_t)buf[ihdr_off + 2] << 8) | (uint32_t)buf[ihdr_off + 3];
     if (memcmp(buf + ihdr_off + 4, "IHDR", 4) != 0) {
         return png_len;
     }

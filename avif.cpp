@@ -38,12 +38,16 @@ struct avif_encoder_struct {
 //----------------------
 // HDR Support Functions
 //----------------------
-static void avif_cms_error_handler(cmsContext ContextID, cmsUInt32Number ErrorCode, const char *Text)
+static void avif_cms_error_handler(cmsContext ContextID,
+                                   cmsUInt32Number ErrorCode,
+                                   const char* Text)
 {
     fprintf(stderr, "LCMS error: %s (ErrorCode: %d)\n", Text, ErrorCode);
 }
 
-static void avif_get_color_info(const avifImage* image, avifColorPrimaries* colorPrimaries, avifTransferCharacteristics* transferCharacteristics)
+static void avif_get_color_info(const avifImage* image,
+                                avifColorPrimaries* colorPrimaries,
+                                avifTransferCharacteristics* transferCharacteristics)
 {
     *colorPrimaries = image->colorPrimaries;
     *transferCharacteristics = image->transferCharacteristics;
@@ -51,7 +55,7 @@ static void avif_get_color_info(const avifImage* image, avifColorPrimaries* colo
     if (image->icc.data && image->icc.size > 0) {
         cmsContext ctx = cmsCreateContext(NULL, NULL);
         cmsSetLogErrorHandler(avif_cms_error_handler);
-        
+
         cmsHPROFILE profile = cmsOpenProfileFromMem(image->icc.data, image->icc.size);
         if (profile) {
             cmsVideoSignalType* cicp = (cmsVideoSignalType*)cmsReadTag(profile, cmsSigcicpTag);
@@ -80,7 +84,7 @@ static bool avif_is_hdr_source(const avifImage* image)
 
     bool hdr_primaries = colorPrimaries == AVIF_COLOR_PRIMARIES_BT2020;
     bool hdr_transfer = (transferCharacteristics == AVIF_TRANSFER_CHARACTERISTICS_PQ) ||
-                       (transferCharacteristics == AVIF_TRANSFER_CHARACTERISTICS_HLG);
+      (transferCharacteristics == AVIF_TRANSFER_CHARACTERISTICS_HLG);
 
     bool high_bit_depth = image->depth > 8;
     return high_bit_depth && (hdr_primaries || hdr_transfer);
@@ -288,7 +292,8 @@ int avif_decoder_get_orientation(const avif_decoder d)
     // populates each box when the matching transformFlags bit is set, and
     // avifDecoderParse() folds any Exif orientation tag into the same fields,
     // so this covers both signalling paths.
-    const uint8_t angle = (image->transformFlags & AVIF_TRANSFORM_IROT) ? (image->irot.angle & 3) : 0;
+    const uint8_t angle =
+      (image->transformFlags & AVIF_TRANSFORM_IROT) ? (image->irot.angle & 3) : 0;
     const bool mirrored = (image->transformFlags & AVIF_TRANSFORM_IMIR) != 0;
     const uint8_t axis = mirrored ? (image->imir.axis & 1) : 0;
 
@@ -423,14 +428,14 @@ int avif_decoder_get_frame_dispose(const avif_decoder d)
     if (!d || !d->decoder || !d->decoder->image) {
         return 0;
     }
-    
+
     if (avif_decoder_is_animated(d)) {
         if (d->has_alpha && d->decoder->image->alphaPremultiplied) {
             return AVIF_DISPOSE_NONE;
         }
         return AVIF_DISPOSE_BACKGROUND;
     }
-    
+
     // For non-animated images, use a simpler heuristic
     return d->decoder->image->imageOwnsYUVPlanes ? AVIF_DISPOSE_BACKGROUND : AVIF_DISPOSE_NONE;
 }
@@ -442,12 +447,13 @@ int avif_decoder_get_frame_blend(const avif_decoder d)
     }
 
     if (avif_decoder_is_animated(d)) {
-        if (d->has_alpha && (d->decoder->image->alphaPremultiplied || d->decoder->image->alphaPlane)) { 
+        if (d->has_alpha &&
+            (d->decoder->image->alphaPremultiplied || d->decoder->image->alphaPlane)) {
             return AVIF_BLEND_ALPHA;
         }
         return AVIF_BLEND_NONE;
     }
-    
+
     // For non-animated images, use alpha status to determine blend method
     return d->has_alpha ? AVIF_BLEND_ALPHA : AVIF_BLEND_NONE;
 }

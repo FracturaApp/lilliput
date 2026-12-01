@@ -54,10 +54,16 @@ static bool scale_yuv_frame_to_bgra_mat(AVFrame* frame, opencv_mat output_mat)
     }
 
     /* set up sws context for format conversion + scaling */
-    struct SwsContext* sws = sws_getContext(
-        frame->width, frame->height, (AVPixelFormat)(frame->format), /* source */
-        cvMat->cols, cvMat->rows, AV_PIX_FMT_BGRA,                  /* destination */
-        SWS_BILINEAR, NULL, NULL, NULL);
+    struct SwsContext* sws = sws_getContext(frame->width,
+                                            frame->height,
+                                            (AVPixelFormat)(frame->format), /* source */
+                                            cvMat->cols,
+                                            cvMat->rows,
+                                            AV_PIX_FMT_BGRA, /* destination */
+                                            SWS_BILINEAR,
+                                            NULL,
+                                            NULL,
+                                            NULL);
 
     if (!sws) {
         fprintf(stderr, "scale_yuv_frame_to_bgra_mat: sws_getContext failed\n");
@@ -244,7 +250,9 @@ bool avcodec_decoder_is_streamable(const opencv_mat mat)
     return false;
 }
 
-avcodec_decoder avcodec_decoder_create(const opencv_mat buf, const bool hevc_enabled, const bool av1_enabled)
+avcodec_decoder avcodec_decoder_create(const opencv_mat buf,
+                                       const bool hevc_enabled,
+                                       const bool av1_enabled)
 {
     avcodec_decoder d = new struct avcodec_decoder_struct();
     memset(d, 0, sizeof(struct avcodec_decoder_struct));
@@ -376,7 +384,7 @@ int avcodec_decoder_get_icc(const avcodec_decoder d, void* dest, size_t dest_len
     if (!d || !d->codec) {
         return -1;
     }
-    
+
     const uint8_t* profile_data = avcodec_get_icc_profile(d->codec->color_primaries, profile_size);
 
     if (profile_size > dest_len) {
@@ -503,7 +511,7 @@ const char* avcodec_decoder_get_video_codec(const avcodec_decoder d)
     if (!d || !d->codec) {
         return "Unknown";
     }
-    
+
     switch (d->codec->codec_id) {
     case AV_CODEC_ID_H264:
         return "H264";
@@ -527,7 +535,7 @@ const char* avcodec_decoder_get_audio_codec(const avcodec_decoder d)
     if (!d || !d->container) {
         return "Unknown";
     }
-    
+
     for (unsigned int i = 0; i < d->container->nb_streams; i++) {
         AVStream* stream = d->container->streams[i];
         if (stream->codecpar->codec_type == AVMEDIA_TYPE_AUDIO) {
@@ -547,7 +555,7 @@ const char* avcodec_decoder_get_audio_codec(const avcodec_decoder d)
             }
         }
     }
-    
+
     return "Unknown";
 }
 
@@ -567,7 +575,7 @@ static int avcodec_decoder_copy_frame(const avcodec_decoder d, opencv_mat mat, A
     if (!d || !d->codec || !d->codec->codec || !mat || !frame) {
         return -1;
     }
-    
+
     int res = avcodec_receive_frame(d->codec, frame);
     if (res >= 0) {
         if (!scale_yuv_frame_to_bgra_mat(frame, mat)) {
@@ -656,7 +664,8 @@ int avcodec_decoder_get_keyframe_count(const avcodec_decoder d)
     }
 
     if (d->video_stream_index < 0 || d->video_stream_index >= (int)d->container->nb_streams) {
-        fprintf(stderr, "avcodec_decoder_get_keyframe_count: invalid video_stream_index=%d\n",
+        fprintf(stderr,
+                "avcodec_decoder_get_keyframe_count: invalid video_stream_index=%d\n",
                 d->video_stream_index);
         return -1;
     }
@@ -679,19 +688,23 @@ int avcodec_decoder_get_keyframe_count(const avcodec_decoder d)
  * each entry contains a timestamp, absolute byte offset into mdat, and sample size —
  * enough to issue an HTTP range request for the raw compressed keyframe data.
  * returns the number of entries written, or -1 on error. */
-int avcodec_decoder_get_keyframes(
-    const avcodec_decoder d,
-    avcodec_keyframe_entry* out_entries,
-    int max_entries)
+int avcodec_decoder_get_keyframes(const avcodec_decoder d,
+                                  avcodec_keyframe_entry* out_entries,
+                                  int max_entries)
 {
     if (!d || !d->container || !out_entries || max_entries <= 0) {
-        fprintf(stderr, "avcodec_decoder_get_keyframes: invalid args (d=%p, out_entries=%p, max_entries=%d)\n",
-                (void*)d, (void*)out_entries, max_entries);
+        fprintf(
+          stderr,
+          "avcodec_decoder_get_keyframes: invalid args (d=%p, out_entries=%p, max_entries=%d)\n",
+          (void*)d,
+          (void*)out_entries,
+          max_entries);
         return -1;
     }
 
     if (d->video_stream_index < 0 || d->video_stream_index >= (int)d->container->nb_streams) {
-        fprintf(stderr, "avcodec_decoder_get_keyframes: invalid video_stream_index=%d\n",
+        fprintf(stderr,
+                "avcodec_decoder_get_keyframes: invalid video_stream_index=%d\n",
                 d->video_stream_index);
         return -1;
     }
@@ -737,10 +750,7 @@ int avcodec_decoder_get_codec_id(const avcodec_decoder d)
  * this data is required to initialize a standalone decoder for raw keyframe chunks.
  * pass dest=NULL to query the required buffer size without copying.
  * returns bytes written, 0 if no extradata, or -1 on error. */
-int avcodec_decoder_get_extradata(
-    const avcodec_decoder d,
-    void* dest,
-    size_t dest_len)
+int avcodec_decoder_get_extradata(const avcodec_decoder d, void* dest, size_t dest_len)
 {
     if (!d || !d->codec) {
         fprintf(stderr, "avcodec_decoder_get_extradata: decoder or codec context is null\n");
@@ -757,8 +767,10 @@ int avcodec_decoder_get_extradata(
     }
 
     if ((size_t)size > dest_len) {
-        fprintf(stderr, "avcodec_decoder_get_extradata: dest buffer too small (%zu < %d)\n",
-                dest_len, size);
+        fprintf(stderr,
+                "avcodec_decoder_get_extradata: dest buffer too small (%zu < %d)\n",
+                dest_len,
+                size);
         return -1;
     }
 
@@ -771,25 +783,26 @@ int avcodec_decoder_get_extradata(
  * state, safe for parallel calls across threads.
  * codec_id, extradata, width, height come from the moov parse phase.
  * output_mat must be pre-allocated to the desired thumbnail dimensions. */
-bool avcodec_decode_raw_keyframe(
-    int codec_id,
-    const void* extradata,
-    int extradata_size,
-    int source_width,
-    int source_height,
-    const void* chunk_data,
-    int chunk_size,
-    opencv_mat output_mat)
+bool avcodec_decode_raw_keyframe(int codec_id,
+                                 const void* extradata,
+                                 int extradata_size,
+                                 int source_width,
+                                 int source_height,
+                                 const void* chunk_data,
+                                 int chunk_size,
+                                 opencv_mat output_mat)
 {
     if (!chunk_data || chunk_size <= 0 || !output_mat) {
-        fprintf(stderr, "avcodec_decode_raw_keyframe: invalid input (chunk_data=%p, chunk_size=%d)\n",
-                chunk_data, chunk_size);
+        fprintf(stderr,
+                "avcodec_decode_raw_keyframe: invalid input (chunk_data=%p, chunk_size=%d)\n",
+                chunk_data,
+                chunk_size);
         return false;
     }
 
     if (extradata && extradata_size > 10 * 1024) {
-        fprintf(stderr, "avcodec_decode_raw_keyframe: extradata too large (%d bytes)\n",
-                extradata_size);
+        fprintf(
+          stderr, "avcodec_decode_raw_keyframe: extradata too large (%d bytes)\n", extradata_size);
         return false;
     }
 
@@ -818,7 +831,8 @@ bool avcodec_decode_raw_keyframe(
     if (extradata && extradata_size > 0) {
         ctx->extradata = (uint8_t*)av_mallocz(extradata_size + AV_INPUT_BUFFER_PADDING_SIZE);
         if (!ctx->extradata) {
-            fprintf(stderr, "avcodec_decode_raw_keyframe: failed to alloc extradata (%d bytes)\n",
+            fprintf(stderr,
+                    "avcodec_decode_raw_keyframe: failed to alloc extradata (%d bytes)\n",
                     extradata_size);
             goto cleanup;
         }
@@ -827,8 +841,8 @@ bool avcodec_decode_raw_keyframe(
     }
 
     if (avcodec_open2(ctx, codec, NULL) < 0) {
-        fprintf(stderr, "avcodec_decode_raw_keyframe: avcodec_open2 failed for codec_id=%d\n",
-                codec_id);
+        fprintf(
+          stderr, "avcodec_decode_raw_keyframe: avcodec_open2 failed for codec_id=%d\n", codec_id);
         goto cleanup;
     }
 
