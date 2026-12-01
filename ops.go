@@ -5,6 +5,7 @@ import "C"
 
 import (
 	"bytes"
+	"context"
 	"fmt"
 	"image"
 	"io"
@@ -52,7 +53,10 @@ type ImageOptions struct {
 	// MaxEncodeDuration controls the maximum duration of animated image that will be resized
 	MaxEncodeDuration time.Duration
 
-	// This is a best effort timeout when encoding multiple frames
+	// EncodeTimeout is a best effort timeout when encoding multiple frames.
+	// It is checked between frames, so a single slow frame can overrun it.
+	// Zero (the default) means no timeout. For cancellation, see
+	// ImageOps.TransformContext.
 	EncodeTimeout time.Duration
 
 	// DisableAnimatedOutput controls the encoder behavior when given a multi-frame input
@@ -389,6 +393,18 @@ func (o *ImageOps) skipToEnd(d Decoder) error {
 //
 // It is important that .Decode() not have been called already on d.
 func (o *ImageOps) Transform(d Decoder, opt *ImageOptions, dst []byte) ([]byte, error) {
+	return o.TransformContext(context.Background(), d, opt, dst)
+}
+
+// TransformContext is like Transform but stops early, returning ctx.Err(),
+// once ctx is cancelled or its deadline passes. Cancellation is checked
+// before each frame is decoded; an individual frame decode, resize or encode
+// already in progress is not interrupted.
+func (o *ImageOps) TransformContext(ctx context.Context, d Decoder, opt *ImageOptions, dst []byte) ([]byte, error) {
+	if err := ctx.Err(); err != nil {
+		return nil, err
+	}
+
 	defer func() {
 		if o.animatedCompositeBuffer != nil {
 			o.animatedCompositeBuffer.Close()
@@ -412,6 +428,10 @@ func (o *ImageOps) Transform(d Decoder, opt *ImageOptions, dst []byte) ([]byte, 
 
 	// transform the frames and encode them until we run out of frames or the timeout is reached
 	for {
+		if err := ctx.Err(); err != nil {
+			return nil, err
+		}
+
 		err = o.decode(d)
 		emptyFrame := false
 		if err != nil {
@@ -475,7 +495,7 @@ func (o *ImageOps) Transform(d Decoder, opt *ImageOptions, dst []byte) ([]byte, 
 			return o.encodeEmpty(enc, opt.EncodeOptions)
 		}
 
-		if time.Now().After(encodeTimeoutTime) {
+		if opt.EncodeTimeout > 0 && time.Now().After(encodeTimeoutTime) {
 			return nil, ErrEncodeTimeout
 		}
 
