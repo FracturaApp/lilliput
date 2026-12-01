@@ -12,6 +12,7 @@ import (
 	"errors"
 	"image"
 	"io"
+	"math"
 	"time"
 	"unsafe"
 )
@@ -252,6 +253,11 @@ func (f *Framebuffer) resizeMat(width, height int, pixelType PixelType) error {
 		C.opencv_mat_release(f.mat)
 		f.mat = nil
 	}
+	// Validate before narrowing to C.int: a Go int larger than MaxInt32 would
+	// otherwise be silently truncated into an unrelated (possibly tiny) size.
+	if width < 0 || height < 0 || width > math.MaxInt32 || height > math.MaxInt32 || len(f.buf) == 0 {
+		return ErrBufTooSmall
+	}
 	if pixelType.Depth() > 8 {
 		pixelType = PixelType(C.opencv_type_convert_depth(C.int(pixelType), C.CV_8U))
 	}
@@ -300,11 +306,17 @@ func (f *Framebuffer) ResizeTo(width, height int, dst *Framebuffer) error {
 		height = 1
 	}
 
+	if f.mat == nil {
+		return ErrFrameBufNoPixels
+	}
+
 	err := dst.resizeMat(width, height, f.pixelType)
 	if err != nil {
 		return err
 	}
-	C.opencv_mat_resize(f.mat, dst.mat, C.int(width), C.int(height), C.CV_INTER_AREA)
+	if !C.opencv_mat_resize(f.mat, dst.mat, C.int(width), C.int(height), C.CV_INTER_AREA) {
+		return ErrResizeFailed
+	}
 	return nil
 }
 
@@ -363,13 +375,18 @@ func (f *Framebuffer) Fit(width, height int, dst *Framebuffer) error {
 	}
 
 	newMat := C.opencv_mat_crop(f.mat, C.int(left), C.int(top), C.int(widthPostCrop), C.int(heightPostCrop))
+	if newMat == nil {
+		return ErrResizeFailed
+	}
 	defer C.opencv_mat_release(newMat)
 
 	err := dst.resizeMat(width, height, f.pixelType)
 	if err != nil {
 		return err
 	}
-	C.opencv_mat_resize(newMat, dst.mat, C.int(width), C.int(height), C.CV_INTER_AREA)
+	if !C.opencv_mat_resize(newMat, dst.mat, C.int(width), C.int(height), C.CV_INTER_AREA) {
+		return ErrResizeFailed
+	}
 	return nil
 }
 

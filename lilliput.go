@@ -28,6 +28,7 @@ var (
 	ErrFrameBufNoPixels = errors.New("Framebuffer contains no pixels")
 	ErrSkipNotSupported = errors.New("skip operation not supported by this decoder")
 	ErrEncodeTimeout    = errors.New("encode timed out")
+	ErrResizeFailed     = errors.New("failed to resize image")
 
 	gif87Magic   = []byte("GIF87a")
 	gif89Magic   = []byte("GIF89a")

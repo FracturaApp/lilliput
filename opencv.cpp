@@ -24,19 +24,65 @@ opencv_mat opencv_mat_create(int width, int height, int type)
     return new cv::Mat(height, width, type);
 }
 
+// Returns true when a width x height x elem_size buffer fits in data_len bytes.
+// All arithmetic is done in size_t with explicit overflow checks: with plain
+// int math, dimensions such as 32768x32768 RGBA wrap the product to 0, which
+// would let a huge cv::Mat be layered over a tiny buffer and turn the next
+// decode or resize into a heap out-of-bounds write.
+static bool opencv_dimensions_fit(int width, int height, int type, size_t data_len)
+{
+    if (width < 0 || height < 0) {
+        return false;
+    }
+    size_t elem_size = CV_ELEM_SIZE(type);
+    if (elem_size == 0) {
+        return false;
+    }
+    size_t total_size;
+    if (__builtin_mul_overflow((size_t)width, (size_t)height, &total_size)) {
+        return false;
+    }
+    if (__builtin_mul_overflow(total_size, elem_size, &total_size)) {
+        return false;
+    }
+    return total_size <= data_len;
+}
+
+// Returns true when the rectangle (x, y, width, height) is non-empty and lies
+// entirely inside a cols x rows matrix. Written to avoid signed overflow in
+// expressions like `x + width`, which is undefined behaviour for large inputs.
+static bool opencv_rect_in_bounds(int x, int y, int width, int height, int cols, int rows)
+{
+    if (x < 0 || y < 0 || width <= 0 || height <= 0) {
+        return false;
+    }
+    if (x > cols || y > rows) {
+        return false;
+    }
+    return width <= cols - x && height <= rows - y;
+}
+
 opencv_mat opencv_mat_create_from_data(int width, int height, int type, void* data, size_t data_len)
 {
-    size_t total_size = width * height * CV_ELEM_SIZE(type);
-    if (total_size > data_len) {
+    if (!data || !opencv_dimensions_fit(width, height, type, data_len)) {
         return NULL;
     }
-    auto mat = new cv::Mat(height, width, type, data);
-    mat->datalimit = (uint8_t*)data + data_len;
-    return mat;
+    try {
+        auto mat = new cv::Mat(height, width, type, data);
+        mat->datalimit = (uint8_t*)data + data_len;
+        return mat;
+    }
+    catch (const cv::Exception& e) {
+        std::cerr << "OpenCV exception in opencv_mat_create_from_data: " << e.what() << std::endl;
+        return NULL;
+    }
 }
 
 opencv_mat opencv_mat_create_empty_from_data(int length, void* data)
 {
+    if (!data || length < 0) {
+        return NULL;
+    }
     // this is slightly sketchy - what we're going to do is build a 1x0 matrix
     // and then set its data* properties to reflect the capacity (given by length arg here)
     // this tells opencv internally that the Mat can store more but has nothing in it
@@ -66,9 +112,10 @@ bool opencv_mat_set_row_stride(opencv_mat mat, size_t stride)
         // the math for that is confusing and probably unnecessary to figure out
         return false;
     }
-    size_t total_size = stride * height;
-    if ((m->datastart + total_size) > m->datalimit) {
-        // don't exceed end of data array
+    // don't exceed end of data array; compare against the available capacity
+    // rather than computing datastart + stride * height, which can overflow
+    size_t capacity = (size_t)(m->datalimit - m->datastart);
+    if (height != 0 && stride > capacity / height) {
         return false;
     }
     m->step = stride;
@@ -165,15 +212,35 @@ int opencv_decoder_get_orientation(const opencv_decoder d)
 
 bool opencv_decoder_read_data(opencv_decoder d, opencv_mat dst)
 {
+    if (!d || !dst) {
+        return false;
+    }
     auto d_ptr = static_cast<cv::ImageDecoder*>(d);
     auto* mat = static_cast<cv::Mat*>(dst);
-    return d_ptr->readData(*mat);
+    // The destination must already match the header geometry. If it doesn't,
+    // OpenCV would reallocate it and the caller's buffer would never be filled.
+    if (mat->cols != d_ptr->width() || mat->rows != d_ptr->height()) {
+        return false;
+    }
+    try {
+        return d_ptr->readData(*mat);
+    }
+    catch (const cv::Exception& e) {
+        std::cerr << "OpenCV exception in opencv_decoder_read_data: " << e.what() << std::endl;
+        return false;
+    }
 }
 
 opencv_encoder opencv_encoder_create(const char* ext, opencv_mat dst)
 {
     auto* mat = static_cast<cv::Mat*>(dst);
-    return new cv::ImageEncoder(ext, *mat);
+    try {
+        return new cv::ImageEncoder(ext, *mat);
+    }
+    catch (const cv::Exception& e) {
+        std::cerr << "OpenCV exception in opencv_encoder_create: " << e.what() << std::endl;
+        return NULL;
+    }
 }
 
 void opencv_encoder_release(opencv_encoder e)
@@ -190,28 +257,64 @@ bool opencv_encoder_write(opencv_encoder e, const opencv_mat src, const int* opt
     for (size_t i = 0; i < opt_len; i++) {
         params.push_back(opt[i]);
     }
-    return e_ptr->write(*mat, params);
-};
+    try {
+        return e_ptr->write(*mat, params);
+    }
+    catch (const cv::Exception& e) {
+        std::cerr << "OpenCV exception in opencv_encoder_write: " << e.what() << std::endl;
+        return false;
+    }
+}
 
-void opencv_mat_resize(const opencv_mat src,
+bool opencv_mat_resize(const opencv_mat src,
                        opencv_mat dst,
                        int width,
                        int height,
                        int interpolation)
 {
-    cv::resize(*static_cast<const cv::Mat*>(src),
-               *static_cast<cv::Mat*>(dst),
-               cv::Size(width, height),
-               0,
-               0,
-               interpolation);
+    if (!src || !dst) {
+        return false;
+    }
+    auto dstMat = static_cast<cv::Mat*>(dst);
+    // The destination wraps caller-owned memory. Refuse to resize unless it
+    // already has exactly the requested geometry, so cv::resize never decides
+    // to reallocate (and silently detach from the caller's buffer).
+    if (dstMat->cols != width || dstMat->rows != height) {
+        return false;
+    }
+    try {
+        cv::resize(*static_cast<const cv::Mat*>(src),
+                   *dstMat,
+                   cv::Size(width, height),
+                   0,
+                   0,
+                   interpolation);
+        return true;
+    }
+    catch (const cv::Exception& e) {
+        std::cerr << "OpenCV exception in opencv_mat_resize: " << e.what() << std::endl;
+        return false;
+    }
 }
 
 opencv_mat opencv_mat_crop(const opencv_mat src, int x, int y, int width, int height)
 {
-    auto ret = new cv::Mat;
-    *ret = (*static_cast<const cv::Mat*>(src))(cv::Rect(x, y, width, height));
-    return ret;
+    if (!src) {
+        return NULL;
+    }
+    auto srcMat = static_cast<const cv::Mat*>(src);
+    if (!opencv_rect_in_bounds(x, y, width, height, srcMat->cols, srcMat->rows)) {
+        return NULL;
+    }
+    try {
+        auto ret = new cv::Mat;
+        *ret = (*srcMat)(cv::Rect(x, y, width, height));
+        return ret;
+    }
+    catch (const cv::Exception& e) {
+        std::cerr << "OpenCV exception in opencv_mat_crop: " << e.what() << std::endl;
+        return NULL;
+    }
 }
 
 void opencv_mat_orientation_transform(CVImageOrientation orientation, opencv_mat mat)
@@ -512,13 +615,12 @@ int opencv_mat_clear_to_transparent(opencv_mat mat, int xOffset, int yOffset, in
         return OPENCV_ERROR_NULL_MATRIX;
     }
 
-    if (xOffset < 0 || yOffset < 0 || xOffset + width > cvMat->cols ||
-        yOffset + height > cvMat->rows) {
-        return OPENCV_ERROR_OUT_OF_BOUNDS;
-    }
-
     if (width <= 0 || height <= 0) {
         return OPENCV_ERROR_INVALID_DIMENSIONS;
+    }
+
+    if (!opencv_rect_in_bounds(xOffset, yOffset, width, height, cvMat->cols, cvMat->rows)) {
+        return OPENCV_ERROR_OUT_OF_BOUNDS;
     }
 
     try {
@@ -568,13 +670,12 @@ int opencv_copy_to_region_with_alpha(opencv_mat src,
             return OPENCV_ERROR_NULL_MATRIX;
         }
 
-        if (xOffset < 0 || yOffset < 0 || xOffset + width > dstMat->cols ||
-            yOffset + height > dstMat->rows) {
-            return OPENCV_ERROR_OUT_OF_BOUNDS;
-        }
-
         if (width <= 0 || height <= 0) {
             return OPENCV_ERROR_INVALID_DIMENSIONS;
+        }
+
+        if (!opencv_rect_in_bounds(xOffset, yOffset, width, height, dstMat->cols, dstMat->rows)) {
+            return OPENCV_ERROR_OUT_OF_BOUNDS;
         }
 
         cv::Rect roi(xOffset, yOffset, width, height);
@@ -692,13 +793,12 @@ int opencv_copy_to_region(opencv_mat src,
             return OPENCV_ERROR_NULL_MATRIX;
         }
 
-        if (xOffset < 0 || yOffset < 0 || xOffset + width > dstMat->cols ||
-            yOffset + height > dstMat->rows) {
-            return OPENCV_ERROR_OUT_OF_BOUNDS;
-        }
-
         if (width <= 0 || height <= 0) {
             return OPENCV_ERROR_INVALID_DIMENSIONS;
+        }
+
+        if (!opencv_rect_in_bounds(xOffset, yOffset, width, height, dstMat->cols, dstMat->rows)) {
+            return OPENCV_ERROR_OUT_OF_BOUNDS;
         }
 
         cv::Rect roi(xOffset, yOffset, width, height);
