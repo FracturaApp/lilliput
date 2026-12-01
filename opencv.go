@@ -207,9 +207,16 @@ func (h *ImageHeader) ContentLength() int {
 }
 
 // NewFramebuffer creates a backing store for a pixel frame buffer with the specified dimensions.
+// The store holds width*height pixels of up to 4 bytes each. Invalid (negative or
+// overflowing) dimensions produce an empty Framebuffer, which reports
+// ErrBufTooSmall when used.
 func NewFramebuffer(width, height int) *Framebuffer {
+	size := 0
+	if width > 0 && height > 0 && width <= math.MaxInt/4/height {
+		size = width * height * 4
+	}
 	return &Framebuffer{
-		buf: make([]byte, width*height*4),
+		buf: make([]byte, size),
 		mat: nil,
 	}
 }
@@ -224,7 +231,9 @@ func (f *Framebuffer) Close() {
 
 // Clear resets all pixel data in Framebuffer for the active frame and resets the mat if it exists.
 func (f *Framebuffer) Clear() {
-	C.memset(unsafe.Pointer(&f.buf[0]), 0, C.size_t(len(f.buf)))
+	for i := range f.buf {
+		f.buf[i] = 0
+	}
 	if f.mat != nil {
 		C.opencv_mat_reset(f.mat)
 	}

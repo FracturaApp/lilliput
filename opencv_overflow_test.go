@@ -112,3 +112,14 @@ func TestDecodeOversizedPNGIntoSmallFramebuffer(t *testing.T) {
 		t.Fatal("DecodeTo succeeded on an image far larger than the framebuffer")
 	}
 }
+
+func TestNewFramebufferInvalidDimensions(t *testing.T) {
+	for _, dims := range [][2]int{{0, 0}, {-1, 5}, {5, -1}, {math.MaxInt / 2, 3}} {
+		fb := NewFramebuffer(dims[0], dims[1])
+		fb.Clear()
+		if err := fb.Create4Channel(1, 1); !errors.Is(err, ErrBufTooSmall) {
+			t.Fatalf("NewFramebuffer(%d, %d).Create4Channel = %v, want ErrBufTooSmall", dims[0], dims[1], err)
+		}
+		fb.Close()
+	}
+}
