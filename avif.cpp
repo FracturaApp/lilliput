@@ -511,18 +511,32 @@ bool avif_decoder_decode(avif_decoder d, opencv_mat mat)
                    d->rgb.pixels,
                    d->rgb.rowBytes);
 
-    // Keep BGR/BGRA format
-    if (d->has_alpha) {
-        // Direct copy since it's already in BGRA format
-        srcMat.copyTo(*cvMat);
+    // The destination wraps caller-owned memory, so write into it in its own
+    // pixel format. Producing a different type (e.g. always merging to BGRA
+    // when the header advertised BGR) makes OpenCV reallocate the Mat, and the
+    // decoded pixels never reach the caller's buffer.
+    if (cvMat->rows != srcMat.rows || cvMat->cols != srcMat.cols) {
+        fprintf(stderr, "AVIF frame size does not match destination framebuffer\n");
+        return false;
     }
-    else {
-        // For non-alpha images, just add alpha channel to BGR
-        cv::Mat alpha(srcMat.rows, srcMat.cols, CV_8UC1, cv::Scalar(255));
-        std::vector<cv::Mat> channels;
-        cv::split(srcMat, channels);
-        channels.push_back(alpha);
-        cv::merge(channels, *cvMat);
+    try {
+        if (cvMat->type() == srcMat.type()) {
+            srcMat.copyTo(*cvMat);
+        }
+        else if (cvMat->type() == CV_8UC4 && srcMat.type() == CV_8UC3) {
+            cv::cvtColor(srcMat, *cvMat, cv::COLOR_BGR2BGRA);
+        }
+        else if (cvMat->type() == CV_8UC3 && srcMat.type() == CV_8UC4) {
+            cv::cvtColor(srcMat, *cvMat, cv::COLOR_BGRA2BGR);
+        }
+        else {
+            fprintf(stderr, "AVIF destination framebuffer has unsupported pixel type\n");
+            return false;
+        }
+    }
+    catch (const cv::Exception& e) {
+        fprintf(stderr, "OpenCV exception while copying AVIF frame: %s\n", e.what());
+        return false;
     }
 
     // Advance to next frame if there are more frames
@@ -657,10 +671,17 @@ size_t avif_encoder_write(avif_encoder e,
         return 0;
     }
 
+    if (cvMat->depth() != CV_8U ||
+        (cvMat->channels() != 1 && cvMat->channels() != 3 && cvMat->channels() != 4)) {
+        fprintf(stderr, "AVIF Encoder: unsupported pixel type\n");
+        return 0;
+    }
+
     // Determine pixel format based on input channels
     // Grayscale (1 channel) -> YUV400 (monochrome)
     // BGR (3 channels) or BGRA (4 channels) -> YUV444
-    const avifPixelFormat pixelFormat = (cvMat->channels() == 1) ? AVIF_PIXEL_FORMAT_YUV400 : AVIF_PIXEL_FORMAT_YUV444;
+    const avifPixelFormat pixelFormat =
+      (cvMat->channels() == 1) ? AVIF_PIXEL_FORMAT_YUV400 : AVIF_PIXEL_FORMAT_YUV444;
 
     // Create AVIF image
     avifImage* avifImage = avifImageCreate(cvMat->cols, cvMat->rows, 8, pixelFormat);
@@ -675,6 +696,7 @@ size_t avif_encoder_write(avif_encoder e,
         if (result != AVIF_RESULT_OK) {
             fprintf(
               stderr, "AVIF Encoder: failed to set ICC profile: %s\n", avifResultToString(result));
+            avifImageDestroy(avifImage);
             return 0;
         }
     }
@@ -697,7 +719,8 @@ size_t avif_encoder_write(avif_encoder e,
         avifImage->yuvPlanes[AVIF_CHAN_Y] = cvMat->data;
         avifImage->yuvRowBytes[AVIF_CHAN_Y] = cvMat->step;
         avifImage->imageOwnsYUVPlanes = AVIF_FALSE;
-    } else {
+    }
+    else {
         // Convert from BGR/BGRA to YUV
         avifRGBImage rgb;
         avifRGBImageSetDefaults(&rgb, avifImage);
@@ -712,8 +735,9 @@ size_t avif_encoder_write(avif_encoder e,
 
         result = avifImageRGBToYUV(avifImage, &rgb);
         if (result != AVIF_RESULT_OK) {
-            fprintf(
-              stderr, "AVIF Encoder: RGB to YUV conversion failed: %s\n", avifResultToString(result));
+            fprintf(stderr,
+                    "AVIF Encoder: RGB to YUV conversion failed: %s\n",
+                    avifResultToString(result));
             avifImageDestroy(avifImage);
             return 0;
         }
