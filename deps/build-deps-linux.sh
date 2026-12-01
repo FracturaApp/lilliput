@@ -160,8 +160,14 @@ rm -rf aom
 rm -rf dav1d
 rm -rf libavif
 
+# Pinned by commit SHA (immutable) rather than tag. This is the 1.5.5 release
+# of the dependency sources.
+DEP_SOURCE_REPO="https://github.com/FracturaApp/lilliput-dep-source"
+DEP_SOURCE_COMMIT="2c69a7091a74afa95a678a9a94ba70949ee3e0ae"
 if [ ! -d "$SRCDIR" ]; then
-    git clone --depth 1 --branch 1.5.5 https://github.com/discord/lilliput-dep-source "$SRCDIR"
+    git init -q "$SRCDIR"
+    git -C "$SRCDIR" fetch --depth 1 "$DEP_SOURCE_REPO" "$DEP_SOURCE_COMMIT"
+    git -C "$SRCDIR" checkout -q FETCH_HEAD
 fi
 
 echo '\n--------------------'
