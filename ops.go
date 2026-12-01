@@ -40,8 +40,11 @@ type ImageOptions struct {
 	// resize, while ImageOpsResize will stretch the image.
 	ResizeMethod ImageOpsSizeMethod
 
-	// NormalizeOrientation will flip and rotate the image as necessary
-	// in order to undo EXIF-based orientation
+	// NormalizeOrientation is retained for compatibility and has no effect:
+	// Transform always flips and rotates frames to undo EXIF (or AVIF
+	// irot/imir) orientation, because the output carries no orientation tag
+	// a viewer could apply instead. (Kept EXIF, see KeepEXIF, has its
+	// Orientation reset to normal accordingly.)
 	NormalizeOrientation bool
 
 	// EncodeOptions controls the encode quality options
@@ -68,7 +71,7 @@ type ImageOptions struct {
 
 	// CropRect, when set, selects a region of the source image to keep before
 	// any resizing takes place. Coordinates are in the orientation the frames
-	// have once NormalizeOrientation (if enabled) has been applied. The
+	// have once their orientation has been normalized. The
 	// rectangle is clamped to the image; Transform returns ErrInvalidCropRect
 	// if nothing remains. For animated images the same region is cropped from
 	// every composited frame.
@@ -547,10 +550,11 @@ func (o *ImageOps) transformCurrentFrame(d Decoder, opt *ImageOptions, inputHead
 }
 
 // inputCanvasSize returns the canvas dimensions the decoded frames actually
-// occupy. normalizeOrientation runs before the frames are fitted or composited,
-// so a 90/270 degree orientation has already swapped their axes by that point.
+// occupy. normalizeOrientation runs (unconditionally) before the frames are
+// fitted or composited, so a 90/270 degree orientation has already swapped
+// their axes by that point.
 func inputCanvasSize(opt *ImageOptions, inputHeader *ImageHeader) (int, int) {
-	if opt.NormalizeOrientation && inputHeader.Orientation().SwapsAxes() {
+	if inputHeader.Orientation().SwapsAxes() {
 		return inputHeader.Height(), inputHeader.Width()
 	}
 	return inputHeader.Width(), inputHeader.Height()
