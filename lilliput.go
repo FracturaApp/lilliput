@@ -29,6 +29,7 @@ var (
 	ErrSkipNotSupported = errors.New("skip operation not supported by this decoder")
 	ErrEncodeTimeout    = errors.New("encode timed out")
 	ErrResizeFailed     = errors.New("failed to resize image")
+	ErrInvalidCropRect  = errors.New("crop rectangle is empty or outside the image")
 
 	gif87Magic   = []byte("GIF87a")
 	gif89Magic   = []byte("GIF89a")

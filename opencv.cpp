@@ -317,6 +317,28 @@ opencv_mat opencv_mat_crop(const opencv_mat src, int x, int y, int width, int he
     }
 }
 
+bool opencv_mat_copy_to(const opencv_mat src, opencv_mat dst)
+{
+    if (!src || !dst) {
+        return false;
+    }
+    auto srcMat = static_cast<const cv::Mat*>(src);
+    auto dstMat = static_cast<cv::Mat*>(dst);
+    // dst wraps caller-owned memory; a mismatch would make OpenCV reallocate
+    // it instead of writing into the caller's buffer.
+    if (srcMat->size() != dstMat->size() || srcMat->type() != dstMat->type()) {
+        return false;
+    }
+    try {
+        srcMat->copyTo(*dstMat);
+        return true;
+    }
+    catch (const cv::Exception& e) {
+        std::cerr << "OpenCV exception in opencv_mat_copy_to: " << e.what() << std::endl;
+        return false;
+    }
+}
+
 void opencv_mat_orientation_transform(CVImageOrientation orientation, opencv_mat mat)
 {
     auto cvMat = static_cast<cv::Mat*>(mat);

@@ -107,6 +107,7 @@ bool opencv_mat_resize(const opencv_mat src,
                        int height,
                        int interpolation);
 opencv_mat opencv_mat_crop(const opencv_mat src, int x, int y, int width, int height);
+bool opencv_mat_copy_to(const opencv_mat src, opencv_mat dst);
 void opencv_mat_orientation_transform(CVImageOrientation orientation, opencv_mat mat);
 int opencv_mat_get_width(const opencv_mat mat);
 int opencv_mat_get_height(const opencv_mat mat);
