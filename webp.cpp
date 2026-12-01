@@ -450,7 +450,10 @@ size_t webp_encoder_write(webp_encoder e,
         return 0;
     }
 
-    // Process encoding options if provided
+    // Process encoding options if provided. WEBP_LOSSLESS is applied after the
+    // loop: options arrive in arbitrary order, and the legacy "quality > 100
+    // means lossless" rule in the quality case must not override it.
+    int lossless_opt = -1;
     if (opt && opt_len > 0) {
         for (size_t i = 0; i + 1 < opt_len; i += 2) {
             int key = opt[i];
@@ -490,8 +493,14 @@ size_t webp_encoder_write(webp_encoder e,
             case WEBP_PALETTE:
                 config.use_delta_palette = value;
                 break;
+            case WEBP_LOSSLESS:
+                lossless_opt = value != 0 ? 1 : 0;
+                break;
             }
         }
+    }
+    if (lossless_opt >= 0) {
+        config.lossless = lossless_opt;
     }
 
     // Handle finalization case

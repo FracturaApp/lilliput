@@ -62,6 +62,10 @@ type ImageOptions struct {
 	// DisableAnimatedOutput controls the encoder behavior when given a multi-frame input
 	DisableAnimatedOutput bool
 
+	// Interpolation selects the resampling filter used when resizing. The
+	// zero value, InterpolationArea, is the historical behaviour.
+	Interpolation Interpolation
+
 	// CropRect, when set, selects a region of the source image to keep before
 	// any resizing takes place. Coordinates are in the orientation the frames
 	// have once NormalizeOrientation (if enabled) has been applied. The
@@ -200,7 +204,7 @@ func (o *ImageOps) cropSource(src *Framebuffer, crop *image.Rectangle) (*Framebu
 // For animated images, it handles frame compositing and disposal.
 // When crop is non-nil, the input canvas dimensions must already describe the cropped region.
 // Returns (true, nil) if resizing was performed successfully, (false, error) if an error occurred.
-func (o *ImageOps) fit(d Decoder, canvasWidth, canvasHeight, inputCanvasWidth, inputCanvasHeight, outputCanvasWidth, outputCanvasHeight int, crop *image.Rectangle, isAnimated, hasAlpha bool) (bool, error) {
+func (o *ImageOps) fit(d Decoder, canvasWidth, canvasHeight, inputCanvasWidth, inputCanvasHeight, outputCanvasWidth, outputCanvasHeight int, crop *image.Rectangle, interp Interpolation, isAnimated, hasAlpha bool) (bool, error) {
 	newWidth, newHeight := calculateExpectedSize(inputCanvasWidth, inputCanvasHeight, outputCanvasWidth, outputCanvasHeight)
 
 	if isAnimated {
@@ -219,7 +223,7 @@ func (o *ImageOps) fit(d Decoder, canvasWidth, canvasHeight, inputCanvasWidth, i
 		}
 
 		// resize the composite to the output canvas size
-		if err := src.Fit(newWidth, newHeight, o.secondary()); err != nil {
+		if err := src.FitWithInterpolation(newWidth, newHeight, o.secondary(), interp); err != nil {
 			return false, err
 		}
 
@@ -237,7 +241,7 @@ func (o *ImageOps) fit(d Decoder, canvasWidth, canvasHeight, inputCanvasWidth, i
 	if err != nil {
 		return false, err
 	}
-	if err := src.Fit(newWidth, newHeight, o.secondary()); err != nil {
+	if err := src.FitWithInterpolation(newWidth, newHeight, o.secondary(), interp); err != nil {
 		return false, err
 	}
 	o.copyFramePropertiesAndSwap()
@@ -247,7 +251,7 @@ func (o *ImageOps) fit(d Decoder, canvasWidth, canvasHeight, inputCanvasWidth, i
 // resize scales the active frame to exactly match the specified dimensions.
 // For animated images, it handles frame compositing and disposal.
 // Returns (true, nil) if resizing was performed successfully, (false, error) if an error occurred.
-func (o *ImageOps) resize(d Decoder, canvasWidth, canvasHeight, outputCanvasWidth, outputCanvasHeight int, crop *image.Rectangle, isAnimated, hasAlpha bool) (bool, error) {
+func (o *ImageOps) resize(d Decoder, canvasWidth, canvasHeight, outputCanvasWidth, outputCanvasHeight int, crop *image.Rectangle, interp Interpolation, isAnimated, hasAlpha bool) (bool, error) {
 	// If the image is animated, we need to resize the frame to the input canvas size
 	// and then copy the previous frame's data to the working buffer.
 	if isAnimated {
@@ -264,7 +268,7 @@ func (o *ImageOps) resize(d Decoder, canvasWidth, canvasHeight, outputCanvasWidt
 			return false, err
 		}
 
-		if err := src.ResizeTo(outputCanvasWidth, outputCanvasHeight, o.secondary()); err != nil {
+		if err := src.ResizeToWithInterpolation(outputCanvasWidth, outputCanvasHeight, o.secondary(), interp); err != nil {
 			return false, err
 		}
 
@@ -280,7 +284,7 @@ func (o *ImageOps) resize(d Decoder, canvasWidth, canvasHeight, outputCanvasWidt
 	if err != nil {
 		return false, err
 	}
-	if err := src.ResizeTo(outputCanvasWidth, outputCanvasHeight, o.secondary()); err != nil {
+	if err := src.ResizeToWithInterpolation(outputCanvasWidth, outputCanvasHeight, o.secondary(), interp); err != nil {
 		return false, err
 	}
 	o.copyFramePropertiesAndSwap()
@@ -534,9 +538,9 @@ func (o *ImageOps) transformCurrentFrame(d Decoder, opt *ImageOptions, inputHead
 
 	switch opt.ResizeMethod {
 	case ImageOpsFit, ImageOpsNoResize:
-		return o.fit(d, canvasWidth, canvasHeight, inputWidth, inputHeight, outputWidth, outputHeight, crop, inputHeader.IsAnimated(), inputHeader.HasAlpha())
+		return o.fit(d, canvasWidth, canvasHeight, inputWidth, inputHeight, outputWidth, outputHeight, crop, opt.Interpolation, inputHeader.IsAnimated(), inputHeader.HasAlpha())
 	case ImageOpsResize:
-		return o.resize(d, canvasWidth, canvasHeight, outputWidth, outputHeight, crop, inputHeader.IsAnimated(), inputHeader.HasAlpha())
+		return o.resize(d, canvasWidth, canvasHeight, outputWidth, outputHeight, crop, opt.Interpolation, inputHeader.IsAnimated(), inputHeader.HasAlpha())
 	default:
 		return false, fmt.Errorf("unknown resize method: %v", opt.ResizeMethod)
 	}

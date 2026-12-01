@@ -45,6 +45,8 @@ static_assert(CV_IMWRITE_JPEG_PROGRESSIVE == cv::IMWRITE_JPEG_PROGRESSIVE,
 extern const int CV_INTER_AREA;   // Area-based interpolation
 extern const int CV_INTER_LINEAR; // Linear interpolation (if you need it)
 extern const int CV_INTER_CUBIC;  // Cubic interpolation (if you need it)
+extern const int CV_INTER_NEAREST;  // Nearest-neighbour interpolation
+extern const int CV_INTER_LANCZOS4; // Lanczos interpolation over 8x8 neighbourhood
 
 typedef void* opencv_mat;
 typedef void* opencv_decoder;

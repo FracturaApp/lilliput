@@ -18,6 +18,8 @@
 const int CV_INTER_AREA = cv::INTER_AREA;
 const int CV_INTER_LINEAR = cv::INTER_LINEAR;
 const int CV_INTER_CUBIC = cv::INTER_CUBIC;
+const int CV_INTER_NEAREST = cv::INTER_NEAREST;
+const int CV_INTER_LANCZOS4 = cv::INTER_LANCZOS4;
 
 opencv_mat opencv_mat_create(int width, int height, int type)
 {

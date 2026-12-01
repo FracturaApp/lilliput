@@ -14,7 +14,12 @@ enum AvifBlendMode { AVIF_BLEND_ALPHA = 0, AVIF_BLEND_NONE = 1 };
 
 enum AvifDisposeMode { AVIF_DISPOSE_NONE = 0, AVIF_DISPOSE_BACKGROUND = 1 };
 
-enum AvifEncoderOptions { AVIF_QUALITY = 1, AVIF_SPEED = 2 };
+enum AvifEncoderOptions {
+    AVIF_QUALITY = 1,
+    AVIF_SPEED = 2,
+    AVIF_LOSSLESS = 3,
+    AVIF_CHROMA_SUBSAMPLING = 4
+};
 
 //----------------------
 // Type Definitions

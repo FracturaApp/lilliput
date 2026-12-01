@@ -683,17 +683,66 @@ size_t avif_encoder_write(avif_encoder e,
         return 0;
     }
 
+    // Set encoding options
+    bool lossless = false;
+    int subsampling = 444;
+    for (size_t i = 0; opt && i + 1 < opt_len; i += 2) {
+        if (opt[i] == AVIF_QUALITY) {
+            e->encoder->quality = std::min(100, std::max(0, opt[i + 1]));
+        }
+        else if (opt[i] == AVIF_SPEED) {
+            e->encoder->speed = std::min(10, std::max(0, opt[i + 1]));
+        }
+        else if (opt[i] == AVIF_LOSSLESS) {
+            lossless = opt[i + 1] != 0;
+        }
+        else if (opt[i] == AVIF_CHROMA_SUBSAMPLING) {
+            subsampling = opt[i + 1];
+        }
+    }
+
     // Determine pixel format based on input channels
     // Grayscale (1 channel) -> YUV400 (monochrome)
-    // BGR (3 channels) or BGRA (4 channels) -> YUV444
-    const avifPixelFormat pixelFormat =
-      (cvMat->channels() == 1) ? AVIF_PIXEL_FORMAT_YUV400 : AVIF_PIXEL_FORMAT_YUV444;
+    // BGR (3 channels) or BGRA (4 channels) -> YUV444 by default, or the
+    // requested chroma subsampling. Lossless always uses full-resolution chroma.
+    avifPixelFormat pixelFormat = AVIF_PIXEL_FORMAT_YUV444;
+    if (cvMat->channels() == 1) {
+        pixelFormat = AVIF_PIXEL_FORMAT_YUV400;
+    }
+    else if (!lossless) {
+        switch (subsampling) {
+        case 444:
+            pixelFormat = AVIF_PIXEL_FORMAT_YUV444;
+            break;
+        case 422:
+            pixelFormat = AVIF_PIXEL_FORMAT_YUV422;
+            break;
+        case 420:
+            pixelFormat = AVIF_PIXEL_FORMAT_YUV420;
+            break;
+        default:
+            fprintf(stderr, "AVIF Encoder: unsupported chroma subsampling %d\n", subsampling);
+            return 0;
+        }
+    }
 
     // Create AVIF image
     avifImage* avifImage = avifImageCreate(cvMat->cols, cvMat->rows, 8, pixelFormat);
     if (!avifImage) {
         fprintf(stderr, "AVIF Encoder: failed to create image\n");
         return 0;
+    }
+
+    if (lossless) {
+        // Lossless AV1 needs quantizer 0 for colour and alpha, full-range
+        // samples, and (for RGB input) the identity matrix so the RGB->YUV
+        // step is itself reversible.
+        e->encoder->quality = AVIF_QUALITY_LOSSLESS;
+        e->encoder->qualityAlpha = AVIF_QUALITY_LOSSLESS;
+        avifImage->yuvRange = AVIF_RANGE_FULL;
+        if (cvMat->channels() != 1) {
+            avifImage->matrixCoefficients = AVIF_MATRIX_COEFFICIENTS_IDENTITY;
+        }
     }
 
     // Set ICC profile if available (only on first frame)
@@ -704,16 +753,6 @@ size_t avif_encoder_write(avif_encoder e,
               stderr, "AVIF Encoder: failed to set ICC profile: %s\n", avifResultToString(result));
             avifImageDestroy(avifImage);
             return 0;
-        }
-    }
-
-    // Set encoding options
-    for (size_t i = 0; i + 1 < opt_len; i += 2) {
-        if (opt[i] == AVIF_QUALITY) {
-            e->encoder->quality = std::min(100, std::max(0, opt[i + 1]));
-        }
-        else if (opt[i] == AVIF_SPEED) {
-            e->encoder->speed = std::min(10, std::max(0, opt[i + 1]));
         }
     }
 

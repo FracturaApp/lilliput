@@ -10,6 +10,7 @@ import (
 	"bytes"
 	"encoding/binary"
 	"errors"
+	"fmt"
 	"image"
 	"io"
 	"math"
@@ -41,6 +42,42 @@ const (
 // ImageOrientation describes how the decoded image is oriented according to its metadata.
 type ImageOrientation int
 
+// Interpolation selects the resampling filter used when resizing.
+type Interpolation int
+
+const (
+	// InterpolationArea resamples using pixel area relation. It gives
+	// moire-free results when downscaling and is the default.
+	InterpolationArea Interpolation = iota
+	// InterpolationNearest uses nearest-neighbour sampling, which keeps hard
+	// pixel edges (e.g. for pixel art).
+	InterpolationNearest
+	// InterpolationLinear uses bilinear interpolation.
+	InterpolationLinear
+	// InterpolationCubic uses bicubic interpolation over a 4x4 neighbourhood.
+	InterpolationCubic
+	// InterpolationLanczos uses Lanczos interpolation over an 8x8
+	// neighbourhood. It is the sharpest option and the slowest.
+	InterpolationLanczos
+)
+
+// cvFlag maps an Interpolation to the corresponding OpenCV flag.
+func (i Interpolation) cvFlag() (C.int, error) {
+	switch i {
+	case InterpolationArea:
+		return C.CV_INTER_AREA, nil
+	case InterpolationNearest:
+		return C.CV_INTER_NEAREST, nil
+	case InterpolationLinear:
+		return C.CV_INTER_LINEAR, nil
+	case InterpolationCubic:
+		return C.CV_INTER_CUBIC, nil
+	case InterpolationLanczos:
+		return C.CV_INTER_LANCZOS4, nil
+	}
+	return 0, fmt.Errorf("lilliput: unknown interpolation %d", int(i))
+}
+
 const (
 	// Standard image encoding constants
 	JpegQuality     = int(C.CV_IMWRITE_JPEG_QUALITY)     // Quality parameter for JPEG encoding (0-100)
@@ -49,6 +86,16 @@ const (
 	JpegProgressive = int(C.CV_IMWRITE_JPEG_PROGRESSIVE) // Enable progressive JPEG encoding
 	AvifQuality     = int(C.AVIF_QUALITY)                // Quality parameter for AVIF encoding (0-100)
 	AvifSpeed       = int(C.AVIF_SPEED)                  // Speed parameter for AVIF encoding (0-10)
+
+	// AvifLossless enables mathematically lossless AVIF encoding (0=off, 1=on).
+	// AvifQuality and AvifChromaSubsampling are ignored when it is on.
+	AvifLossless = int(C.AVIF_LOSSLESS)
+	// AvifChromaSubsampling selects the chroma subsampling for colour AVIF
+	// output: AvifChroma444 (default), AvifChroma422 or AvifChroma420.
+	AvifChromaSubsampling = int(C.AVIF_CHROMA_SUBSAMPLING)
+	AvifChroma444         = 444
+	AvifChroma422         = 422
+	AvifChroma420         = 420
 
 	// WebP specific encoding options
 	WebpMethod         = int(C.WEBP_METHOD)          // Compression method (0=fastest, 6=slowest)
@@ -60,6 +107,7 @@ const (
 	WebpPreprocessing  = int(C.WEBP_PREPROCESSING)   // Preprocessing filter (0=off, 1=on)
 	WebpThreadLevel    = int(C.WEBP_THREAD_LEVEL)    // Thread level (0=off, 1=on)
 	WebpPalette        = int(C.WEBP_PALETTE)         // Use palette (0=off, 1=on)
+	WebpLossless       = int(C.WEBP_LOSSLESS)        // Lossless encoding (0=off, 1=on)
 
 	// Image orientation constants
 	OrientationTopLeft     = ImageOrientation(C.CV_IMAGE_ORIENTATION_TL)
@@ -307,6 +355,15 @@ func IsHDRICCProfile(icc []byte) bool {
 // ratio if the given dimensions differ in ratio from the source. Returns an error
 // if the destination is not large enough to hold the given dimensions.
 func (f *Framebuffer) ResizeTo(width, height int, dst *Framebuffer) error {
+	return f.ResizeToWithInterpolation(width, height, dst, InterpolationArea)
+}
+
+// ResizeToWithInterpolation is like ResizeTo but resamples with the given filter.
+func (f *Framebuffer) ResizeToWithInterpolation(width, height int, dst *Framebuffer, interp Interpolation) error {
+	flag, err := interp.cvFlag()
+	if err != nil {
+		return err
+	}
 	if width < 1 {
 		width = 1
 	}
@@ -319,11 +376,10 @@ func (f *Framebuffer) ResizeTo(width, height int, dst *Framebuffer) error {
 		return ErrFrameBufNoPixels
 	}
 
-	err := dst.resizeMat(width, height, f.pixelType)
-	if err != nil {
+	if err := dst.resizeMat(width, height, f.pixelType); err != nil {
 		return err
 	}
-	if !C.opencv_mat_resize(f.mat, dst.mat, C.int(width), C.int(height), C.CV_INTER_AREA) {
+	if !C.opencv_mat_resize(f.mat, dst.mat, C.int(width), C.int(height), flag) {
 		return ErrResizeFailed
 	}
 	return nil
@@ -345,6 +401,15 @@ func (f *Framebuffer) ClearToTransparent(rect image.Rectangle) error {
 // keep from stretching the image content. Returns an error if the destination is
 // not large enough to hold the given dimensions.
 func (f *Framebuffer) Fit(width, height int, dst *Framebuffer) error {
+	return f.FitWithInterpolation(width, height, dst, InterpolationArea)
+}
+
+// FitWithInterpolation is like Fit but resamples with the given filter.
+func (f *Framebuffer) FitWithInterpolation(width, height int, dst *Framebuffer, interp Interpolation) error {
+	flag, err := interp.cvFlag()
+	if err != nil {
+		return err
+	}
 	if f.mat == nil {
 		return ErrFrameBufNoPixels
 	}
@@ -389,11 +454,10 @@ func (f *Framebuffer) Fit(width, height int, dst *Framebuffer) error {
 	}
 	defer C.opencv_mat_release(newMat)
 
-	err := dst.resizeMat(width, height, f.pixelType)
-	if err != nil {
+	if err := dst.resizeMat(width, height, f.pixelType); err != nil {
 		return err
 	}
-	if !C.opencv_mat_resize(newMat, dst.mat, C.int(width), C.int(height), C.CV_INTER_AREA) {
+	if !C.opencv_mat_resize(newMat, dst.mat, C.int(width), C.int(height), flag) {
 		return ErrResizeFailed
 	}
 	return nil

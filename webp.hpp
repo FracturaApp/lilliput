@@ -19,7 +19,8 @@ enum WebpEncoderOptions {
     WEBP_SEGMENTS = 1005,
     WEBP_PREPROCESSING = 1006,
     WEBP_THREAD_LEVEL = 1007,
-    WEBP_PALETTE = 1008
+    WEBP_PALETTE = 1008,
+    WEBP_LOSSLESS = 1009
 };
 
 //----------------------
