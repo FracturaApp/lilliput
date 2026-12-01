@@ -142,7 +142,8 @@ giflib_decoder giflib_decoder_create(const opencv_mat buf)
 
     try {
         // buffer for previous frame's content using vector
-        d->prev_frame_bgra.resize(d->gif->SWidth * d->gif->SHeight * BYTES_PER_PIXEL);
+        d->prev_frame_bgra.resize((size_t)d->gif->SWidth * (size_t)d->gif->SHeight *
+                                  BYTES_PER_PIXEL);
     } catch (const std::bad_alloc&) {
         return nullptr;
     } catch (const std::length_error&) {
@@ -370,6 +371,15 @@ static bool giflib_decoder_render_frame(giflib_decoder d, GraphicsControlBlock* 
     int buf_width = cvMat->cols;
     int buf_height = cvMat->rows;
 
+    // prev_frame_bgra is sized for the GIF's logical screen. Every read and
+    // write of it below is indexed by the framebuffer geometry, so refuse to
+    // proceed if the framebuffer is larger than what was allocated.
+    if (buf_width <= 0 || buf_height <= 0 || buf_width > d->gif->SWidth ||
+        buf_height > d->gif->SHeight) {
+        fprintf(stderr, "encountered error, framebuffer does not match gif dimensions\n");
+        return false;
+    }
+
     // calculate the out-of-bounds skip lengths
     // for whatever reason, gifs allow frames to draw outside of the viewport
     // we can't just cap these values because we have to skip the (unrenderable!) raster bits
@@ -487,7 +497,8 @@ static bool giflib_decoder_render_frame(giflib_decoder d, GraphicsControlBlock* 
 
             for (int y = prev_frame_top; y < prev_frame_top + prev_frame_height; y++) {
                 uint8_t* dst = cvMat->data + y * cvMat->step + (prev_frame_left * BYTES_PER_PIXEL);
-                uint8_t* src = d->prev_frame_bgra.data() + (y * buf_width + prev_frame_left) * BYTES_PER_PIXEL;
+                uint8_t* src = d->prev_frame_bgra.data() +
+                  ((size_t)y * buf_width + prev_frame_left) * BYTES_PER_PIXEL;
                 memcpy(dst, src, prev_frame_width * BYTES_PER_PIXEL);
             }
         }
@@ -495,7 +506,9 @@ static bool giflib_decoder_render_frame(giflib_decoder d, GraphicsControlBlock* 
 
     // Save current frame content before drawing new frame
     if (d->have_read_first_frame) {
-        memcpy(d->prev_frame_bgra.data(), cvMat->data, buf_width * buf_height * BYTES_PER_PIXEL);
+        memcpy(d->prev_frame_bgra.data(),
+               cvMat->data,
+               (size_t)buf_width * (size_t)buf_height * BYTES_PER_PIXEL);
     }
 
     // Draw the new frame
@@ -799,10 +812,18 @@ bool giflib_encoder_init(giflib_encoder e, const giflib_decoder d, int width, in
 {
     // all gifs will output as gif89
     EGifSetGifVersion(e->gif, true);
+    if (width <= 0 || height <= 0) {
+        fprintf(stderr, "encountered error, invalid gif dimensions\n");
+        return false;
+    }
     e->gif->SWidth = width;
     e->gif->SHeight = height;
 
-    e->prev_frame_bgra = (uint8_t*)(malloc(width * height * 4));
+    e->prev_frame_bgra = (uint8_t*)(calloc((size_t)width * (size_t)height, 4));
+    if (!e->prev_frame_bgra) {
+        fprintf(stderr, "encountered error, could not allocate gif frame buffer\n");
+        return false;
+    }
 
     // preserve # of palette entries, aspect ratio, and background color of original gif
     e->gif->SColorResolution = d->gif->SColorResolution;
@@ -955,12 +976,29 @@ static bool giflib_encoder_render_frame(giflib_encoder e,
     im_out->Width = frame->cols;
     im_out->Height = frame->rows;
 
-    int image_size = im_out->Width * im_out->Height;
+    // the raster loop below reads 4 bytes (BGRA) per pixel
+    if (frame->type() != CV_8UC4) {
+        fprintf(stderr, "encountered error, gif encoder requires a 4-channel frame\n");
+        return false;
+    }
+
+    if (!e->prev_frame_bgra || frame->cols <= 0 || frame->rows <= 0) {
+        fprintf(stderr, "encountered error, gif encoder not initialized for this frame\n");
+        return false;
+    }
+
+    size_t image_size = (size_t)im_out->Width * (size_t)im_out->Height;
 
     if (image_size > e->pixel_len) {
         // only realloc if we need to size up
+        GifByteType* pixels =
+          (GifByteType*)(realloc(e->pixels, image_size * sizeof(GifPixelType)));
+        if (!pixels) {
+            fprintf(stderr, "encountered error, could not allocate gif raster\n");
+            return false;
+        }
+        e->pixels = pixels;
         e->pixel_len = image_size;
-        e->pixels = (GifByteType*)(realloc(e->pixels, e->pixel_len * sizeof(GifPixelType)));
     }
 
     ColorMapObject* global_color_map = e->gif->SColorMap;
@@ -1082,7 +1120,7 @@ static bool giflib_encoder_render_frame(giflib_encoder e,
             // choose the transparency color, which will compress better on average
             // (plus it improves color range of image)
             if (prev_frame_valid && have_transparency) {
-                ptrdiff_t frame_index = 4 * ((y * e->gif->SWidth) + x);
+                size_t frame_index = 4 * (((size_t)y * e->gif->SWidth) + x);
                 uint32_t last_B = e->prev_frame_bgra[frame_index];
                 uint32_t last_G = e->prev_frame_bgra[frame_index + 1];
                 uint32_t last_R = e->prev_frame_bgra[frame_index + 2];
@@ -1097,8 +1135,15 @@ static bool giflib_encoder_render_frame(giflib_encoder e,
         }
     }
 
+    // Save this frame into the canvas-sized previous-frame buffer. The frame
+    // may be smaller than the logical screen, so copy row by row using the
+    // frame's own geometry rather than reading SWidth*SHeight pixels from it.
     // XXX change this if we do partial frames (only copy over some)
-    memcpy(e->prev_frame_bgra, frame->data, 4 * e->gif->SWidth * e->gif->SHeight);
+    for (int y = 0; y < frame->rows; y++) {
+        memcpy(e->prev_frame_bgra + (size_t)y * e->gif->SWidth * 4,
+               frame->data + (size_t)y * frame->step,
+               (size_t)frame->cols * 4);
+    }
 
     e->prev_frame_color_map = color_map;
     e->prev_frame_disposal = gcb.DisposalMode;
@@ -1137,8 +1182,12 @@ bool giflib_encoder_encode_frame(giflib_encoder e,
                                  const giflib_decoder d,
                                  const opencv_mat opaque_frame)
 {
-    giflib_encoder_setup_frame(e, d);
-    giflib_encoder_render_frame(e, d, opaque_frame);
+    if (!giflib_encoder_setup_frame(e, d)) {
+        return false;
+    }
+    if (!giflib_encoder_render_frame(e, d, opaque_frame)) {
+        return false;
+    }
 
     GifImageDesc* im_out = &e->gif->Image;
     int frame_height = im_out->Height;

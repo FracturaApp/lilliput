@@ -127,7 +127,11 @@ webp_decoder webp_decoder_create(const opencv_mat buf)
     }
 
     // Pre-allocate decode buffer
-    d->decode_buffer_size = d->width * d->height * 4; // 4 channels for RGBA
+    if (d->width <= 0 || d->height <= 0) {
+        webp_decoder_release(d);
+        return nullptr;
+    }
+    d->decode_buffer_size = (size_t)d->width * (size_t)d->height * 4; // 4 channels for RGBA
     d->decode_buffer = new uint8_t[d->decode_buffer_size];
 
     return d;

@@ -6,6 +6,7 @@ import "C"
 import (
 	"errors"
 	"io"
+	"math"
 	"sync/atomic"
 	"time"
 	"unsafe"
@@ -284,7 +285,12 @@ func (e *gifEncoder) Encode(f *Framebuffer, opt map[int]int) ([]byte, error) {
 	if e.frameIndex == 0 {
 		// first run setup
 		// TODO figure out actual gif width/height?
-		C.giflib_encoder_init(e.encoder, e.decoder, C.int(f.Width()), C.int(f.Height()))
+		if f.Width() <= 0 || f.Height() <= 0 || f.Width() > math.MaxUint16 || f.Height() > math.MaxUint16 {
+			return nil, ErrInvalidImage
+		}
+		if !C.giflib_encoder_init(e.encoder, e.decoder, C.int(f.Width()), C.int(f.Height())) {
+			return nil, ErrInvalidImage
+		}
 	}
 
 	if !C.giflib_encoder_encode_frame(e.encoder, e.decoder, f.mat) {
