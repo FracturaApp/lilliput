@@ -283,12 +283,8 @@ bool opencv_mat_resize(const opencv_mat src,
         return false;
     }
     try {
-        cv::resize(*static_cast<const cv::Mat*>(src),
-                   *dstMat,
-                   cv::Size(width, height),
-                   0,
-                   0,
-                   interpolation);
+        cv::resize(
+          *static_cast<const cv::Mat*>(src), *dstMat, cv::Size(width, height), 0, 0, interpolation);
         return true;
     }
     catch (const cv::Exception& e) {
