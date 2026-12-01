@@ -17,7 +17,7 @@ func TestGIFOperations(t *testing.T) {
 
 // A first frame with no Graphic Control Extension declares no transparent
 // color, so every palette entry (including index 0) must survive re-encode.
-// See discord/lilliput#267.
+// See https://github.com/discord/lilliput/issues/267 (upstream).
 func testGIFNoGCEFirstFrame(t *testing.T) {
 	buf, err := os.ReadFile("testdata/no_gce_first_frame.gif")
 	if err != nil {

@@ -1,24 +1,5 @@
 # lilliput
 
-> [!CAUTION]
->
-> ## Unmaintained
->
-> As of October 2026, `discord/lilliput` is no longer used at Discord and is
-> unmaintained. There will be no further releases, including for security
-> vulnerabilities. Issues and pull requests are not being reviewed.
->
-> We are working on a Rust implementation and will link it here when it is
-> public. We are not committing to a date, and this notice does not depend on
-> it.
->
-> This repository is not in scope for Discord's security bug bounty program.
-> See [SECURITY.md](SECURITY.md) for how to report a vulnerability in this code.
->
-> The code remains under the MIT license. Forking is encouraged, and we are
-> happy to link a community-maintained fork from this README. See
-> [#303](https://github.com/discord/lilliput/issues/303) for details.
-
 [lilliput](https://en.wiktionary.org/wiki/lilliputian#Adjective) resizes images in Go.
 
 Lilliput relies on mature, high-performance C libraries to do most of the work of
@@ -39,7 +20,7 @@ example takes a user supplied filename and prints some basic info about the file
 It then resizes and transcodes the image (if flags are supplied) and saves the
 resulting file.
 
-To use the example, `go get github.com/discord/lilliput` and then run
+To use the example, `go get github.com/FracturaApp/lilliput` and then run
 `go build` from the examples/ directory.
 
 ## License
@@ -50,7 +31,7 @@ more info.
 
 ## Usage
 
-First, `import "github.com/discord/lilliput"`.
+First, `import "github.com/FracturaApp/lilliput"`.
 
 ### Decoder
 
@@ -138,8 +119,15 @@ Fields for `lilliput.ImageOptions` are as follows
 
 * `Height`: number of pixels of height of output image
 
-* `ResizeMethod`: one of `lilliput.ImageOpsNoResize` or `lilliput.ImageOpsFit`. `Fit` behavior
-is the same as `Framebuffer.Fit()` -- it performs a cropping resize that does not stretch the image.
+* `ResizeMethod`: one of `lilliput.ImageOpsNoResize`, `lilliput.ImageOpsFit` or `lilliput.ImageOpsResize`.
+`Fit` behavior is the same as `Framebuffer.Fit()` -- it performs a cropping resize that does not stretch
+the image. `Resize` behaves like `Framebuffer.ResizeTo()` and stretches to exactly `Width` x `Height`.
+
+* `CropRect`: optional `*image.Rectangle` selecting a region of the source to keep before resizing.
+Coordinates are in the orientation the image has after `NormalizeOrientation` (if enabled). The
+rectangle is clamped to the image bounds, and `ErrInvalidCropRect` is returned if nothing remains.
+`Width`/`Height` then apply to the cropped region, so with `ImageOpsNoResize` the output is exactly
+the cropped region. Animated images have the same region cropped from every frame.
 
 * `NormalizeOrientation`: If `true`, `Transform()` will inspect the image orientation and
 normalize the output so that it is facing in the standard orientation. This will undo
@@ -275,6 +263,14 @@ have rows of pixels from the top and bottom removed. Returns error if the destin
 not large enough to contain the resized image.
 
 ```go
+func (f *lilliput.Framebuffer) Crop(rect image.Rectangle, dst *lilliput.Framebuffer) error
+```
+
+Copy the region of `f` described by `rect` into `dst` without resampling. `rect` is clamped to the
+bounds of `f`; `ErrInvalidCropRect` is returned if nothing remains. `dst` must be a different
+Framebuffer that is large enough to hold the cropped region.
+
+```go
 func (f *lilliput.Framebuffer) Close()
 ```
 
@@ -285,13 +281,16 @@ Closes the framebuffer and releases resources. The `Framebuffer` object must hav
 The Encoder takes a Framebuffer and writes the pixels into a compressed format.
 
 ```go
-func lilliput.NewEncoder(extension string, decodedBy lilliput.Decoder, dst []byte) (lilliput.Encoder, error)
+func lilliput.NewEncoder(extension string, decodedBy lilliput.Decoder, dst []byte, config *lilliput.EncodeConfig) (lilliput.Encoder, error)
 ```
 
 Create a new Encoder object that writes to `dst`. `extension` should be a file extension-like string,
 e.g. `".jpeg"` or `".png"`. `decodedBy` should be the `Decoder` used to decompress the image, if any.
 `decodedBy` may be left as `nil` in most cases but is required when creating a `.gif` encoder. That is,
 `.gif` outputs can only be created from source GIFs.
+
+The source image's ICC colour profile, if any, is carried into JPEG, PNG, WebP and AVIF output.
+`config` may be `nil`; set `config.ICCOverride` to embed a different profile instead.
 
 ```go
 func (e lilliput.Encoder) Encode(buffer lilliput.Framebuffer, opts map[int]int) ([]byte, error)
@@ -326,3 +325,14 @@ static libraries have been provided for all of lilliput's dependencies on Linux 
 OSX. In order to automate this process, lilliput ships with build scripts alongside
 compressed archives of the sources of its dependencies. These build scripts are provided
 for [OSX](deps/build-deps-osx.sh) and [Linux](deps/build-deps-linux.sh).
+
+## Fork of discord/lilliput
+
+This repository is a fork of [discord/lilliput](https://github.com/discord/lilliput),
+maintained by FracturaApp since Discord stopped maintaining the original in
+October 2026 (see [discord/lilliput#303](https://github.com/discord/lilliput/issues/303)).
+Many thanks to Discord and all the original contributors for building and
+open-sourcing it. The original copyright notice is retained in [LICENSE](LICENSE).
+
+If you are migrating from the original package, replace the import path
+`github.com/discord/lilliput` with `github.com/FracturaApp/lilliput`.

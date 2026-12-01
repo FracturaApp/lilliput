@@ -1,11 +1,9 @@
-<!--
-  discord/lilliput is unmaintained as of October 2026.
-  https://github.com/discord/lilliput/issues/303
+## Summary
 
-  Pull requests are not being reviewed or merged, including bug fixes and
-  security fixes. This is not a judgement on your change.
+<!-- What does this change and why? Link any related issues. -->
 
-  The code is MIT licensed. You are welcome to carry this patch in a fork, and
-  if you maintain one we are happy to link it from the README - comment on
-  #303.
--->
+## Testing
+
+<!-- How was this tested? New tests for bug fixes and features are appreciated. -->
+
+- [ ] `go test ./...` passes
