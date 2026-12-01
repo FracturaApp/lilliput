@@ -13,6 +13,7 @@ import (
 	"image"
 	"io"
 	"math"
+	"strings"
 	"time"
 	"unsafe"
 )
@@ -143,7 +144,8 @@ type openCVEncoder struct {
 	encoder C.opencv_encoder // Native OpenCV encoder
 	dst     C.opencv_mat     // Destination OpenCV matrix
 	dstBuf  []byte           // Destination buffer for encoded data
-	icc     []byte           // ICC color profile from source image
+	icc     []byte           // ICC color profile to embed in the output, if any
+	ext     string           // Lower-cased output extension, e.g. ".png"
 }
 
 // Depth returns the number of bits in the PixelType.
@@ -859,11 +861,15 @@ func (d *openCVDecoder) SkipFrame() error {
 	return ErrSkipNotSupported
 }
 
-// newOpenCVEncoder creates an OpenCV-based encoder.
-// config is accepted for API uniformity but not used by OpenCV encoder.
+// newOpenCVEncoder creates an OpenCV-based encoder. For JPEG and PNG output
+// the source's ICC profile (or config.ICCOverride, when set) is embedded in
+// the encoded image, since OpenCV itself drops it.
 func newOpenCVEncoder(ext string, decodedBy Decoder, dstBuf []byte, config *EncodeConfig) (*openCVEncoder, error) {
+	if cap(dstBuf) == 0 {
+		return nil, ErrBufTooSmall
+	}
 	dstBuf = dstBuf[:1]
-	dst := C.opencv_mat_create_empty_from_data(C.int(cap(dstBuf)), unsafe.Pointer(&dstBuf[0]))
+	dst := C.opencv_mat_create_empty_from_data(C.int(min(cap(dstBuf), math.MaxInt32)), unsafe.Pointer(&dstBuf[0]))
 
 	if dst == nil {
 		return nil, ErrBufTooSmall
@@ -873,16 +879,27 @@ func newOpenCVEncoder(ext string, decodedBy Decoder, dstBuf []byte, config *Enco
 	defer C.free(unsafe.Pointer(c_ext))
 	enc := C.opencv_encoder_create(c_ext, dst)
 	if enc == nil {
+		C.opencv_mat_release(dst)
 		return nil, ErrInvalidImage
 	}
 
-	icc := decodedBy.ICC()
+	var icc []byte
+	if config != nil && len(config.ICCOverride) > 0 {
+		icc = config.ICCOverride
+	} else if decodedBy != nil {
+		icc = decodedBy.ICC()
+	}
+	// Never mux a structurally broken profile; untagged output still renders.
+	if len(icc) > 0 && !ICCHeaderIsSane(icc) {
+		icc = nil
+	}
 
 	return &openCVEncoder{
 		encoder: enc,
 		dst:     dst,
 		dstBuf:  dstBuf,
 		icc:     icc,
+		ext:     strings.ToLower(ext),
 	}, nil
 }
 
@@ -913,6 +930,16 @@ func (e *openCVEncoder) Encode(f *Framebuffer, opt map[int]int) ([]byte, error) 
 
 	length := int(C.opencv_mat_get_height(e.dst))
 
+	// A profile must describe the same colour space as the pixels it tags:
+	// an RGB profile on a grayscale image (or vice versa) is invalid.
+	if len(e.icc) > 0 && iccMatchesChannels(e.icc, f.PixelType().Channels()) {
+		switch e.ext {
+		case ".png":
+			return embedICCInPNG(e.dstBuf, length, e.icc), nil
+		case ".jpg", ".jpeg", ".jpe", ".jfif":
+			return embedICCInJPEG(e.dstBuf, length, e.icc), nil
+		}
+	}
 	return e.dstBuf[:length], nil
 }
 

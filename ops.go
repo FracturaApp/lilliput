@@ -574,6 +574,9 @@ func (o *ImageOps) initializeTransform(d Decoder, opt *ImageOptions, dst []byte)
 		if cicp, present := cicpSource.CICP(); present {
 			if cicp.IsHDR() {
 				o.tonemapCICP = &cicp
+				// The pixels are tone-mapped to SDR BT.709 on decode, so any
+				// profile embedded in the source no longer describes them.
+				encodeConfig = &EncodeConfig{ICCOverride: SRGBICCProfile}
 			} else {
 				o.outputCICP = &cicp
 			}
