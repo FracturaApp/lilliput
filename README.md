@@ -111,6 +111,14 @@ image properties before transforming the image. Returns an error if the resize o
 The resulting compressed image will be written into `dst`. The returned []byte
 slice will point to the same region as `dst` but with a different length, so that you can tell where the image ends.
 
+```go
+func (o *lilliput.ImageOps) TransformContext(ctx context.Context, decoder lilliput.Decoder, opts *lilliput.ImageOptions, dst []byte) ([]byte, error)
+```
+
+Like `Transform`, but stops early and returns `ctx.Err()` once `ctx` is cancelled or its deadline passes.
+Cancellation is checked before each frame, so it is most useful for long animations; a single frame
+already being decoded or encoded is not interrupted.
+
 Fields for `lilliput.ImageOptions` are as follows
 
 * `FileType`: file extension type, e.g. `".jpeg"`
@@ -123,18 +131,43 @@ Fields for `lilliput.ImageOptions` are as follows
 `Fit` behavior is the same as `Framebuffer.Fit()` -- it performs a cropping resize that does not stretch
 the image. `Resize` behaves like `Framebuffer.ResizeTo()` and stretches to exactly `Width` x `Height`.
 
+* `Interpolation`: the resampling filter used when resizing: `InterpolationArea` (the default; best
+for downscaling), `InterpolationNearest` (keeps hard pixel edges), `InterpolationLinear`,
+`InterpolationCubic` or `InterpolationLanczos` (sharpest, slowest).
+
 * `CropRect`: optional `*image.Rectangle` selecting a region of the source to keep before resizing.
-Coordinates are in the orientation the image has after `NormalizeOrientation` (if enabled). The
+Coordinates are in the image's upright orientation (after EXIF/AVIF orientation is undone). The
 rectangle is clamped to the image bounds, and `ErrInvalidCropRect` is returned if nothing remains.
 `Width`/`Height` then apply to the cropped region, so with `ImageOpsNoResize` the output is exactly
 the cropped region. Animated images have the same region cropped from every frame.
 
-* `NormalizeOrientation`: If `true`, `Transform()` will inspect the image orientation and
-normalize the output so that it is facing in the standard orientation. This will undo
-JPEG EXIF-based orientation.
+* `NormalizeOrientation`: retained for compatibility; it has no effect. `Transform()` always rotates
+and flips the output to undo EXIF (and AVIF `irot`/`imir`) orientation, because the output carries no
+orientation tag a viewer could apply instead.
 
 * `EncodeOptions`: Of type `map[int]int`, same options accepted as [Encoder.Encode()](#encoder). This
 controls output encode quality.
+
+* `EncodeTimeout`: best-effort limit on the total time spent encoding an animation, checked between
+frames. Zero (the default) means no limit. See also `TransformContext`.
+
+* `MaxEncodeFrames` / `MaxEncodeDuration`: stop after this many frames, or this much animation
+time. Zero means no limit.
+
+* `DisableAnimatedOutput`: encode only the first frame of an animated source.
+
+* `KeepEXIF`: copy the source's EXIF metadata (from JPEG, PNG, WebP or AVIF) into the output (JPEG,
+PNG, WebP or AVIF). EXIF is dropped by default. The Orientation tag is reset to normal to match the
+upright pixels; other tags are copied unchanged. EXIF that cannot be parsed is dropped.
+
+* `StripGPS`: with `KeepEXIF`, remove GPS location data from the kept EXIF. EXIF can reveal where a
+photo was taken, so consider setting this when publishing user content.
+
+* `StripICC`: write no ICC colour profile. By default the source's profile is carried into the output
+so that wide-gamut images keep their colours.
+
+* `ForceSdr`: enable HDR to SDR tone mapping for images with PQ (Perceptual Quantizer) ICC
+profiles. Only applies to WebP and PNG output.
 
 ```go
 func (o *lilliput.ImageOps) Clear()
@@ -263,12 +296,35 @@ have rows of pixels from the top and bottom removed. Returns error if the destin
 not large enough to contain the resized image.
 
 ```go
+func (f *lilliput.Framebuffer) ResizeToWithInterpolation(width, height int, dst *lilliput.Framebuffer, interp lilliput.Interpolation) error
+func (f *lilliput.Framebuffer) FitWithInterpolation(width, height int, dst *lilliput.Framebuffer, interp lilliput.Interpolation) error
+```
+
+Like `ResizeTo` and `Fit`, which use `InterpolationArea`, but with the given resampling filter.
+
+```go
 func (f *lilliput.Framebuffer) Crop(rect image.Rectangle, dst *lilliput.Framebuffer) error
 ```
 
 Copy the region of `f` described by `rect` into `dst` without resampling. `rect` is clamped to the
 bounds of `f`; `ErrInvalidCropRect` is returned if nothing remains. `dst` must be a different
 Framebuffer that is large enough to hold the cropped region.
+
+```go
+func (f *lilliput.Framebuffer) ToImage() (image.Image, error)
+```
+
+Return a copy of the pixels as a standard library image (`*image.Gray`, `*image.RGBA` or
+`*image.NRGBA` for 1, 3 or 4 channel framebuffers), for use with the rest of the Go image ecosystem.
+
+```go
+func lilliput.NewFramebufferFromImage(img image.Image) (*lilliput.Framebuffer, error)
+func (f *lilliput.Framebuffer) LoadImage(img image.Image) error
+```
+
+Copy any `image.Image` into a Framebuffer, ready to be resized or passed to an `Encoder` (with a `nil`
+`decodedBy`). Grayscale images are stored with 1 channel, opaque images with 3 and everything else with 4.
+`LoadImage` reuses an existing Framebuffer and returns `ErrBufTooSmall` if it is too small.
 
 ```go
 func (f *lilliput.Framebuffer) Close()
@@ -290,7 +346,18 @@ e.g. `".jpeg"` or `".png"`. `decodedBy` should be the `Decoder` used to decompre
 `.gif` outputs can only be created from source GIFs.
 
 The source image's ICC colour profile, if any, is carried into JPEG, PNG, WebP and AVIF output.
-`config` may be `nil`; set `config.ICCOverride` to embed a different profile instead.
+`config` may be `nil`. Its fields are:
+
+* `ICCOverride`: embed this profile instead of the source's.
+* `StripICC`: embed no profile at all.
+* `EXIF`: write this EXIF payload (JPEG, PNG, WebP and AVIF output), e.g. one returned by
+`ExtractEXIF`. No EXIF is written by default.
+
+```go
+func lilliput.ExtractEXIF(d lilliput.Decoder) []byte
+```
+
+Return the EXIF payload (starting with the TIFF header) of a JPEG, PNG, WebP or AVIF source, or `nil`.
 
 ```go
 func (e lilliput.Encoder) Encode(buffer lilliput.Framebuffer, opts map[int]int) ([]byte, error)
@@ -306,10 +373,13 @@ e.g. `map[int]int{lilliput.JpegQuality: 80}` to set JPEG outputquality to `80`.
 
 Valid keys/values for `opts` are
 
-* `JpegQuality` (1 - 100)
+* `JpegQuality` (1 - 100), `JpegProgressive` (0 or 1)
 * `PngCompression` (0 - 9)
-* `WebpQuality` (0 - 100).
-* `AvifQuality` (0 - 100)
+* `WebpQuality` (0 - 100), `WebpLossless` (0 or 1), `WebpMethod` (0 - 6), and the other `Webp*`
+tuning keys
+* `AvifQuality` (0 - 100), `AvifSpeed` (0 - 10), `AvifLossless` (0 or 1)
+* `AvifChromaSubsampling`: `AvifChroma444` (default), `AvifChroma422` or `AvifChroma420`. Ignored
+for lossless output.
 
 ```go
 func (e lilliput.Encoder) Close()
