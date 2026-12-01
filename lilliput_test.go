@@ -3,7 +3,7 @@
 package lilliput
 
 import (
-	"io/ioutil"
+	"os"
 	"testing"
 )
 
@@ -83,7 +83,7 @@ func TestNewDecoder(t *testing.T) {
 	}
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {
-			sourceFileData, err := ioutil.ReadFile(tt.sourceFilePath)
+			sourceFileData, err := os.ReadFile(tt.sourceFilePath)
 			if err != nil {
 				t.Fatalf("Failed to read source file: %v", err)
 			}
@@ -120,7 +120,7 @@ func TestNewDecoder(t *testing.T) {
 
 func BenchmarkNewDecoder(b *testing.B) {
 	sourceFilePath := "testdata/big_buck_bunny_480p_10s_web.mp4"
-	sourceFileData, err := ioutil.ReadFile(sourceFilePath)
+	sourceFileData, err := os.ReadFile(sourceFilePath)
 	if err != nil {
 		b.Fatalf("Failed to read source file: %v", err)
 	}

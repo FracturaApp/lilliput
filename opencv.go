@@ -231,9 +231,7 @@ func (f *Framebuffer) Close() {
 
 // Clear resets all pixel data in Framebuffer for the active frame and resets the mat if it exists.
 func (f *Framebuffer) Clear() {
-	for i := range f.buf {
-		f.buf[i] = 0
-	}
+	clear(f.buf)
 	if f.mat != nil {
 		C.opencv_mat_reset(f.mat)
 	}

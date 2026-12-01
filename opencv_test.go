@@ -2,7 +2,7 @@ package lilliput
 
 import (
 	"bytes"
-	"io/ioutil"
+	"os"
 	"testing"
 )
 
@@ -233,7 +233,7 @@ func TestICC(t *testing.T) {
 
 	for _, tc := range tests {
 		t.Run(tc.name, func(t *testing.T) {
-			imgData, err := ioutil.ReadFile(tc.filePath)
+			imgData, err := os.ReadFile(tc.filePath)
 			if err != nil {
 				t.Fatalf("Failed to read image file: %v", err)
 			}

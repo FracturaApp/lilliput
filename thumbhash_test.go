@@ -2,13 +2,13 @@ package lilliput
 
 import (
 	"encoding/base64"
-	"io/ioutil"
+	"os"
 	"testing"
 )
 
 func TestThumbhash(t *testing.T) {
 	checkImage := func(expectedB64Hash, filePath string, ops *ImageOps, dst []byte) {
-		inputBuf, err := ioutil.ReadFile(filePath)
+		inputBuf, err := os.ReadFile(filePath)
 		if err != nil {
 			t.Fatalf("failed to read input file %q: %v", filePath, err)
 		}

@@ -301,14 +301,6 @@ func calculateExpectedSize(origWidth, origHeight, reqWidth, reqHeight int) (int,
 	}
 }
 
-// min returns the smaller of two integers
-func min(a, b int) int {
-	if a < b {
-		return a
-	}
-	return b
-}
-
 // normalizeOrientation applies EXIF orientation corrections to the active frame
 // by performing the necessary flips and rotations.
 func (o *ImageOps) normalizeOrientation(orientation ImageOrientation) {
